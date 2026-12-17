@@ -26,6 +26,8 @@ import com.example.ui.dashboard.DashboardViewModel
 import com.example.ui.dealership.DealershipViewModel
 import com.example.ui.dealership.TrailerMarketScreen
 import com.example.ui.dealership.TruckDealershipScreen
+import com.example.ui.fuel.FuelStorageScreen
+import com.example.ui.fuel.FuelTerminalScreen
 import com.example.ui.garage.GarageScreen
 import com.example.ui.garage.GarageViewModel
 import com.example.ui.garage.StorageScreen
@@ -44,6 +46,8 @@ private enum class AppRoute {
     WORKSHOP,
     TRUCK_DEALERSHIP,
     TRAILER_MARKET,
+    FUEL_TERMINAL,
+    FUEL_STORAGE,
 }
 
 class MainActivity : ComponentActivity() {
@@ -135,6 +139,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenWorkshop = { currentRoute = AppRoute.WORKSHOP },
                                 onOpenTruckDealership = { currentRoute = AppRoute.TRUCK_DEALERSHIP },
                                 onOpenTrailerMarket = { currentRoute = AppRoute.TRAILER_MARKET },
+                                onOpenFuelTerminal = { currentRoute = AppRoute.FUEL_TERMINAL },
+                                onOpenFuelStorage = { currentRoute = AppRoute.FUEL_STORAGE },
                                 onDismissSelection = dashboardViewModel::onDismissSelection,
                                 onNavigateBackToWelcome = { currentRoute = AppRoute.WELCOME },
                             )
@@ -255,6 +261,39 @@ class MainActivity : ComponentActivity() {
                                 onDismissNotice = dealershipViewModel::onDismissTrailerNotice,
                                 onExit = {
                                     dealershipViewModel.onCloseTrailerDetail()
+                                    currentRoute = AppRoute.DASHBOARD
+                                },
+                            )
+                        }
+
+                        AppRoute.FUEL_TERMINAL -> {
+                            FuelTerminalScreen(
+                                uiState = garageUiState,
+                                onOrderFuel = garageViewModel::onOrderFuelFromTerminal,
+                                onRefreshMarketQuote = garageViewModel::onRefreshFuelMarketQuote,
+                                onOpenHqFuelStorage = { currentRoute = AppRoute.FUEL_STORAGE },
+                                onDismissNotice = garageViewModel::onDismissNotice,
+                                onExit = {
+                                    garageViewModel.onDismissNotice()
+                                    currentRoute = AppRoute.DASHBOARD
+                                },
+                            )
+                        }
+
+                        AppRoute.FUEL_STORAGE -> {
+                            FuelStorageScreen(
+                                uiState = garageUiState,
+                                onSelectTab = garageViewModel::onSelectFuelStorageTab,
+                                onRefuelTruck = garageViewModel::onRefuelTruck,
+                                onRefuelAllFromHqTank = garageViewModel::onRefuelAllFromHqTank,
+                                onTopUpTruckOil = garageViewModel::onTopUpTruckOil,
+                                onUpgradeDieselTank = garageViewModel::onUpgradeHqDieselTank,
+                                onUpgradeOilTank = garageViewModel::onUpgradeHqOilTank,
+                                onRunDynamicFuelTrip = garageViewModel::onRunDynamicFuelTrip,
+                                onOpenFuelTerminal = { currentRoute = AppRoute.FUEL_TERMINAL },
+                                onDismissNotice = garageViewModel::onDismissNotice,
+                                onExit = {
+                                    garageViewModel.onDismissNotice()
                                     currentRoute = AppRoute.DASHBOARD
                                 },
                             )

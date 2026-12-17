@@ -5,11 +5,20 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.CompanyRepository
 import com.example.data.GarageRepository
+import com.example.ui.fuel.FuelOrderDeliveryRecord
+import com.example.ui.fuel.FuelStorageState
+import com.example.ui.fuel.FuelStorageTab
+import com.example.ui.fuel.FuelTankTier
+import com.example.ui.fuel.OilDrumTier
+import com.example.ui.fuel.calculateFuelTerminalOrderQuote
+import com.example.ui.fuel.previewDynamicTripSimulation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.roundToInt
 
 class GarageViewModel(
     private val garageRepository: GarageRepository,
@@ -26,6 +35,7 @@ class GarageViewModel(
                     current.copy(
                         trucks = persisted.trucks,
                         trailers = persisted.trailers,
+                        fuelStorage = persisted.fuelStorage,
                     )
                 }
             }
@@ -443,7 +453,15 @@ class GarageViewModel(
                 return@launch
             }
             val updated = _uiState.value.trucks.map { item ->
-                if (item.id == truckId) item.copy(baseFuelCapacityGal = tankGal) else item
+                if (item.id == truckId) {
+                    val newCap = tankGal + item.installedUpgrades.sumOf { it.fuelCapBonusGal }
+                    item.copy(
+                        baseFuelCapacityGal = tankGal,
+                        fuelGallons = item.fuelGallons.coerceAtMost(newCap.toFloat()),
+                    )
+                } else {
+                    item
+                }
             }
             _uiState.update {
                 it.copy(
@@ -549,29 +567,354 @@ class GarageViewModel(
         }
     }
 
+    fun onSelectFuelStorageTab(tab: FuelStorageTab) {
+        _uiState.update { it.copy(fuelStorageTab = tab, statusNotice = null) }
+    }
+
     fun onRefuelTruck(truckId: String) {
         val truck = _uiState.value.trucks.firstOrNull { it.id == truckId } ?: return
-        val cost = truck.refuelCostDollars
-        if (cost <= 0 || truck.fuelPercent >= 100) return
+        val neededGal = truck.missingFuelGallons
+        if (neededGal <= 0.1f || truck.fuelPercent >= 100) return
+
+        val storage = _uiState.value.fuelStorage
+        if (storage.dieselGallons >= 0.5f) {
+            // Pump directly from HQ Storage Tank first!
+            val pumped = minOf(neededGal, storage.dieselGallons)
+            val newTruckGal = (truck.fuelGallons + pumped).coerceAtMost(truck.effectiveFuelCapacityGal.toFloat())
+            val updatedTrucks = _uiState.value.trucks.map { item ->
+                if (item.id == truckId) item.copy(fuelGallons = newTruckGal) else item
+            }
+            val updatedStorage = storage.copy(
+                dieselGallons = (storage.dieselGallons - pumped).coerceAtLeast(0f),
+            )
+            val pumpedStr = String.format(Locale.US, "%.1f", pumped)
+            val notice = if (pumped + 0.25f >= neededGal) {
+                "${truck.unitCode} fueled +$pumpedStr gal from HQ Tank (${updatedStorage.dieselGallons.roundToInt()} gal left)."
+            } else {
+                "${truck.unitCode} took last $pumpedStr gal from HQ Tank — visit City Fuel Terminal to refill tank!"
+            }
+            _uiState.update {
+                it.copy(
+                    trucks = updatedTrucks,
+                    fuelStorage = updatedStorage,
+                    statusNotice = notice,
+                )
+            }
+            viewModelScope.launch {
+                garageRepository.saveFleetAndFuel(updatedTrucks, updatedStorage)
+            }
+        } else {
+            // HQ Tank is empty -> fall back to highway retail pump
+            val cost = truck.retailRefuelCostDollars.coerceAtLeast(1)
+            viewModelScope.launch {
+                val approved = companyRepository.spendCapital(cost)
+                if (!approved) {
+                    _uiState.update {
+                        it.copy(statusNotice = "HQ Tank empty and insufficient capital for retail diesel on ${truck.unitCode}.")
+                    }
+                    return@launch
+                }
+                val updated = _uiState.value.trucks.map { item ->
+                    if (item.id == truckId) item.copy(fuelGallons = item.effectiveFuelCapacityGal.toFloat()) else item
+                }
+                _uiState.update {
+                    it.copy(
+                        trucks = updated,
+                        statusNotice = "${truck.unitCode} filled at highway retail (-$$cost). Order bulk at City Fuel Terminal to save!",
+                    )
+                }
+                garageRepository.saveTrucks(updated)
+            }
+        }
+    }
+
+    fun onRefuelAllFromHqTank() {
+        val storage = _uiState.value.fuelStorage
+        if (storage.dieselGallons < 0.5f) {
+            _uiState.update {
+                it.copy(statusNotice = "HQ Storage Tank is empty — order diesel from the Fuel Terminal in the city.")
+            }
+            return
+        }
+        var remainingTank = storage.dieselGallons
+        var totalPumped = 0f
+        var fueledCount = 0
+        val updatedTrucks = _uiState.value.trucks.map { truck ->
+            val missing = truck.missingFuelGallons
+            if (missing > 0.25f && remainingTank > 0.25f) {
+                val take = minOf(missing, remainingTank)
+                remainingTank -= take
+                totalPumped += take
+                fueledCount++
+                truck.copy(fuelGallons = (truck.fuelGallons + take).coerceAtMost(truck.effectiveFuelCapacityGal.toFloat()))
+            } else {
+                truck
+            }
+        }
+        if (fueledCount == 0) {
+            _uiState.update { it.copy(statusNotice = "All fleet tractors already have full fuel tanks.") }
+            return
+        }
+        val updatedStorage = storage.copy(dieselGallons = remainingTank.coerceAtLeast(0f))
+        val pumpedLabel = String.format(Locale.US, "%.1f", totalPumped)
+        _uiState.update {
+            it.copy(
+                trucks = updatedTrucks,
+                fuelStorage = updatedStorage,
+                statusNotice = "Pumped $pumpedLabel gal across $fueledCount rig(s) from HQ Tank (${updatedStorage.dieselGallons.roundToInt()} gal remaining).",
+            )
+        }
+        viewModelScope.launch {
+            garageRepository.saveFleetAndFuel(updatedTrucks, updatedStorage)
+        }
+    }
+
+    fun onTopUpTruckOil(truckId: String) {
+        val truck = _uiState.value.trucks.firstOrNull { it.id == truckId } ?: return
+        val neededQt = truck.missingOilQuarts
+        if (neededQt <= 0.1f || truck.oilPercent >= 100) return
+
+        val storage = _uiState.value.fuelStorage
+        if (storage.oilQuarts >= 0.5f) {
+            val pumped = minOf(neededQt, storage.oilQuarts)
+            val updatedTrucks = _uiState.value.trucks.map { item ->
+                if (item.id == truckId) {
+                    item.copy(oilQuarts = (item.oilQuarts + pumped).coerceAtMost(item.oilCapacityQuarts.toFloat()))
+                } else {
+                    item
+                }
+            }
+            val updatedStorage = storage.copy(oilQuarts = (storage.oilQuarts - pumped).coerceAtLeast(0f))
+            val qtStr = String.format(Locale.US, "%.1f", pumped)
+            _uiState.update {
+                it.copy(
+                    trucks = updatedTrucks,
+                    fuelStorage = updatedStorage,
+                    statusNotice = "${truck.unitCode} topped up +$qtStr qt 15W-40 oil from HQ reserve.",
+                )
+            }
+            viewModelScope.launch {
+                garageRepository.saveFleetAndFuel(updatedTrucks, updatedStorage)
+            }
+        } else {
+            val cost = truck.retailOilCostDollars.coerceAtLeast(5)
+            viewModelScope.launch {
+                val approved = companyRepository.spendCapital(cost)
+                if (!approved) {
+                    _uiState.update {
+                        it.copy(statusNotice = "HQ oil drum empty and insufficient capital for retail oil (-$$cost).")
+                    }
+                    return@launch
+                }
+                val updated = _uiState.value.trucks.map { item ->
+                    if (item.id == truckId) item.copy(oilQuarts = item.oilCapacityQuarts.toFloat()) else item
+                }
+                _uiState.update {
+                    it.copy(
+                        trucks = updated,
+                        statusNotice = "${truck.unitCode} crankcase topped up at retail (-$$cost).",
+                    )
+                }
+                garageRepository.saveTrucks(updated)
+            }
+        }
+    }
+
+    fun onOrderFuelFromTerminal(dieselGallons: Int, oilQuarts: Int) {
+        val storage = _uiState.value.fuelStorage
+        val quote = calculateFuelTerminalOrderQuote(dieselGallons, oilQuarts, storage)
+        if (!quote.canFitInTank || quote.totalCostDollars <= 0) {
+            _uiState.update {
+                it.copy(statusNotice = "Order exceeds HQ Storage Tank headroom or has 0 volume.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val approved = companyRepository.spendCapital(quote.totalCostDollars)
+            if (!approved) {
+                _uiState.update {
+                    it.copy(statusNotice = "Insufficient working capital ($${quote.totalCostDollars} needed) for terminal order.")
+                }
+                return@launch
+            }
+
+            val newDieselTotal = (storage.dieselGallons + quote.dieselGallons)
+                .coerceAtMost(storage.dieselCapacityGal.toFloat())
+            val newDieselAvg = if (newDieselTotal > 0f && quote.dieselGallons > 0) {
+                ((storage.dieselGallons * storage.dieselAvgCostPerGal) +
+                    (quote.dieselGallons * quote.unitDieselPrice)) / newDieselTotal
+            } else {
+                storage.dieselAvgCostPerGal
+            }
+
+            val newOilTotal = (storage.oilQuarts + quote.oilQuarts)
+                .coerceAtMost(storage.oilCapacityQuarts.toFloat())
+            val newOilAvg = if (newOilTotal > 0f && quote.oilQuarts > 0) {
+                ((storage.oilQuarts * storage.oilAvgCostPerQt) +
+                    (quote.oilQuarts * quote.unitOilPrice)) / newOilTotal
+            } else {
+                storage.oilAvgCostPerQt
+            }
+
+            val orderRec = FuelOrderDeliveryRecord(
+                id = "ord_${System.currentTimeMillis()}",
+                dieselGallons = quote.dieselGallons,
+                oilQuarts = quote.oilQuarts,
+                totalPaidDollars = quote.totalCostDollars,
+                tierLabel = quote.tierLabel,
+                effectiveDieselUnitPrice = quote.unitDieselPrice,
+            )
+
+            val updatedStorage = storage.copy(
+                dieselGallons = newDieselTotal,
+                dieselAvgCostPerGal = newDieselAvg,
+                oilQuarts = newOilTotal,
+                oilAvgCostPerQt = newOilAvg,
+                totalGallonsOrdered = storage.totalGallonsOrdered + quote.dieselGallons,
+                totalQuartsOrdered = storage.totalQuartsOrdered + quote.oilQuarts,
+                recentOrders = (listOf(orderRec) + storage.recentOrders).take(8),
+            )
+
+            _uiState.update {
+                it.copy(
+                    fuelStorage = updatedStorage,
+                    statusNotice = "Delivered ${quote.dieselGallons} gal diesel & ${quote.oilQuarts} qt oil to HQ Tank (-$${quote.totalCostDollars}; saved $${quote.savingsVsRetailDollars} vs retail).",
+                )
+            }
+            garageRepository.saveFuelStorage(updatedStorage)
+        }
+    }
+
+    fun onRefreshFuelMarketQuote() {
+        val dieselCycle = listOf(3.42f, 3.24f, 3.12f, 3.58f, 3.31f, 3.69f, 3.18f)
+        val oilCycle = listOf(5.85f, 5.55f, 5.40f, 6.15f, 5.70f, 6.30f, 5.48f)
+        val storage = _uiState.value.fuelStorage
+        val nextIdx = (storage.quoteCycleIndex + 1) % dieselCycle.size
+        val updatedStorage = storage.copy(
+            quoteCycleIndex = nextIdx,
+            dieselSpotPricePerGal = dieselCycle[nextIdx],
+            oilSpotPricePerQt = oilCycle[nextIdx],
+        )
+        _uiState.update {
+            it.copy(
+                fuelStorage = updatedStorage,
+                statusNotice = "Terminal rack quote updated: $${String.format(Locale.US, "%.2f", updatedStorage.dieselSpotPricePerGal)}/gal diesel · $${String.format(Locale.US, "%.2f", updatedStorage.oilSpotPricePerQt)}/qt oil.",
+            )
+        }
+        viewModelScope.launch {
+            garageRepository.saveFuelStorage(updatedStorage)
+        }
+    }
+
+    fun onUpgradeHqDieselTank(tier: FuelTankTier) {
+        val storage = _uiState.value.fuelStorage
+        if (tier.capacityGal <= storage.dieselTankTier.capacityGal) return
+        val cost = (tier.upgradeCostDollars - storage.dieselTankTier.upgradeCostDollars).coerceAtLeast(1_500)
 
         viewModelScope.launch {
             val approved = companyRepository.spendCapital(cost)
             if (!approved) {
                 _uiState.update {
-                    it.copy(statusNotice = "Insufficient funds to refuel ${truck.unitCode}.")
+                    it.copy(statusNotice = "Insufficient funds to install ${tier.label} (-$$cost).")
                 }
                 return@launch
             }
-            val updated = _uiState.value.trucks.map { item ->
-                if (item.id == truckId) item.copy(fuelPercent = 100) else item
-            }
+            val updatedStorage = storage.copy(dieselTankTier = tier)
             _uiState.update {
                 it.copy(
-                    trucks = updated,
-                    statusNotice = "${truck.unitCode} fueled to 100% (-$$cost).",
+                    fuelStorage = updatedStorage,
+                    statusNotice = "HQ Bulk Tank upgraded to ${tier.label} (-$$cost).",
                 )
             }
-            garageRepository.saveTrucks(updated)
+            garageRepository.saveFuelStorage(updatedStorage)
+        }
+    }
+
+    fun onUpgradeHqOilTank(tier: OilDrumTier) {
+        val storage = _uiState.value.fuelStorage
+        if (tier.capacityQuarts <= storage.oilTankTier.capacityQuarts) return
+        val cost = (tier.upgradeCostDollars - storage.oilTankTier.upgradeCostDollars).coerceAtLeast(800)
+
+        viewModelScope.launch {
+            val approved = companyRepository.spendCapital(cost)
+            if (!approved) {
+                _uiState.update {
+                    it.copy(statusNotice = "Insufficient funds to install ${tier.label} (-$$cost).")
+                }
+                return@launch
+            }
+            val updatedStorage = storage.copy(oilTankTier = tier)
+            _uiState.update {
+                it.copy(
+                    fuelStorage = updatedStorage,
+                    statusNotice = "HQ Oil Reserve upgraded to ${tier.label} (-$$cost).",
+                )
+            }
+            garageRepository.saveFuelStorage(updatedStorage)
+        }
+    }
+
+    fun onRunDynamicFuelTrip(
+        truckId: String,
+        miles: Int,
+        loadFraction: Float = 1.0f,
+    ) {
+        val truck = _uiState.value.trucks.firstOrNull { it.id == truckId } ?: return
+        val trailer = _uiState.value.trailerForTruck(truck)
+        val sim = previewDynamicTripSimulation(truck, trailer, miles, loadFraction)
+
+        viewModelScope.launch {
+            if (sim.enRouteRefuelCostDollars > 0) {
+                val paid = companyRepository.spendCapital(sim.enRouteRefuelCostDollars)
+                if (!paid) {
+                    _uiState.update {
+                        it.copy(statusNotice = "${truck.unitCode} needs $${sim.enRouteRefuelCostDollars} en-route highway diesel to finish $miles mi — refuel from HQ Tank first!")
+                    }
+                    return@launch
+                }
+            }
+            if (sim.grossRevenueDollars > 0) {
+                companyRepository.creditCapital(sim.grossRevenueDollars)
+            }
+
+            val updatedFuel = (truck.fuelGallons + sim.enRouteRefuelGallons - sim.gallonsBurned)
+                .coerceIn(0f, truck.effectiveFuelCapacityGal.toFloat())
+            val updatedOil = (truck.oilQuarts - sim.oilQuartsBurned)
+                .coerceIn(4f, truck.oilCapacityQuarts.toFloat())
+            val wearDelta = (miles / 160).coerceIn(1, 5)
+            val wornTruck = truck
+                .withUpdatedPart(TruckPartType.ENGINE_BLOCK, (truck.partHealth(TruckPartType.ENGINE_BLOCK) - wearDelta).coerceAtLeast(15))
+                .withUpdatedPart(TruckPartType.STEER_DRIVE_TIRES, (truck.partHealth(TruckPartType.STEER_DRIVE_TIRES) - wearDelta).coerceAtLeast(15))
+                .withUpdatedPart(TruckPartType.AIR_BRAKES, (truck.partHealth(TruckPartType.AIR_BRAKES) - (wearDelta - 1).coerceAtLeast(1)).coerceAtLeast(15))
+                .copy(
+                    fuelGallons = updatedFuel,
+                    oilQuarts = updatedOil,
+                    odometerMiles = truck.odometerMiles + miles,
+                    lifetimeGallonsBurned = truck.lifetimeGallonsBurned + sim.gallonsBurned,
+                    lastTripMpg = sim.liveMpg,
+                )
+
+            val updatedTrucks = _uiState.value.trucks.map { if (it.id == truckId) wornTruck else it }
+            val updatedStorage = _uiState.value.fuelStorage.copy(
+                totalGallonsBurned = _uiState.value.fuelStorage.totalGallonsBurned + sim.gallonsBurned,
+                totalMilesSimulated = _uiState.value.fuelStorage.totalMilesSimulated + miles,
+            )
+
+            val burnedStr = String.format(Locale.US, "%.1f", sim.gallonsBurned)
+            val mpgStr = String.format(Locale.US, "%.1f", sim.liveMpg)
+            val oilStr = String.format(Locale.US, "%.2f", sim.oilQuartsBurned)
+            val revPart = if (sim.grossRevenueDollars > 0) " · Revenue +$${sim.grossRevenueDollars}" else " · Unpaid test/bobtail"
+            val enRoutePart = if (sim.enRouteRefuelCostDollars > 0) " · Highway stop -$${sim.enRouteRefuelCostDollars}" else ""
+
+            _uiState.update {
+                it.copy(
+                    trucks = updatedTrucks,
+                    fuelStorage = updatedStorage,
+                    statusNotice = "${truck.unitCode} ran $miles mi @ $mpgStr MPG: burned $burnedStr gal diesel & $oilStr qt oil$revPart$enRoutePart.",
+                )
+            }
+            garageRepository.saveFleetAndFuel(updatedTrucks, updatedStorage)
         }
     }
 

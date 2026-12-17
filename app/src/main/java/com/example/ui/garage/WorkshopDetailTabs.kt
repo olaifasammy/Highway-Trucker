@@ -51,12 +51,13 @@ import com.example.ui.theme.TextSecondary
 @Composable
 internal fun WorkshopTruckRepairTab(
     truck: GarageTruck,
+    hqTankHasDiesel: Boolean,
     onRepairTruckPart: (String, TruckPartType) -> Unit,
     onRepairTruckZone: (String, TruckPartZone) -> Unit,
     onRepairAllTruckParts: (String) -> Unit,
     onRefuelTruck: (String) -> Unit,
 ) {
-    val refuelCost = truck.refuelCostDollars
+    val refuelCost = truck.retailRefuelCostDollars
     val totalOverhaulCost = truck.serviceCostDollars
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -67,7 +68,7 @@ internal fun WorkshopTruckRepairTab(
         ) {
             OutlinedButton(
                 onClick = { onRefuelTruck(truck.id) },
-                enabled = truck.fuelPercent < 100 && refuelCost > 0,
+                enabled = truck.missingFuelGallons > 0.25f && truck.fuelPercent < 100,
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
@@ -86,7 +87,11 @@ internal fun WorkshopTruckRepairTab(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (truck.fuelPercent >= 100) "Tank Full" else "Fuel $$refuelCost",
+                    text = when {
+                        truck.fuelPercent >= 100 || truck.missingFuelGallons <= 0.25f -> "Tank Full"
+                        hqTankHasDiesel -> "HQ Fuel (+${truck.missingFuelGallons.toInt()}g)"
+                        else -> "Retail $$refuelCost"
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                     fontWeight = FontWeight.Bold,
                 )

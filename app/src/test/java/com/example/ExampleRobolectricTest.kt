@@ -23,6 +23,8 @@ import com.example.ui.dashboard.DashboardViewModel
 import com.example.ui.dealership.DealershipViewModel
 import com.example.ui.dealership.TrailerMarketScreen
 import com.example.ui.dealership.TruckDealershipScreen
+import com.example.ui.fuel.FuelStorageScreen
+import com.example.ui.fuel.FuelTerminalScreen
 import com.example.ui.garage.CablingPackage
 import com.example.ui.garage.GarageScreen
 import com.example.ui.garage.GarageTrailer
@@ -139,6 +141,8 @@ class ExampleRobolectricTest {
         var openedWorkshop = false
         var openedTruckDealership = false
         var openedTrailerMarket = false
+        var openedFuelTerminal = false
+        var openedFuelStorage = false
 
         composeRule.setContent {
             val state by dashboardVm.uiState.collectAsStateWithLifecycle()
@@ -155,6 +159,8 @@ class ExampleRobolectricTest {
                         onOpenWorkshop = { openedWorkshop = true },
                         onOpenTruckDealership = { openedTruckDealership = true },
                         onOpenTrailerMarket = { openedTrailerMarket = true },
+                        onOpenFuelTerminal = { openedFuelTerminal = true },
+                        onOpenFuelStorage = { openedFuelStorage = true },
                         onDismissSelection = dashboardVm::onDismissSelection,
                         onNavigateBackToWelcome = { navigatedBack = true },
                     )
@@ -168,6 +174,9 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("city_pin_trailer_market").performClick()
         assertTrue(openedTrailerMarket)
+
+        composeRule.onNodeWithTag("city_pin_fuel_depot").performClick()
+        assertTrue(openedFuelTerminal)
 
         composeRule.onNodeWithTag("city_pin_company_hq").performClick()
         composeRule.onNodeWithTag("hq_compound_2d_canvas").assertIsDisplayed()
@@ -185,6 +194,9 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("hq_building_parts_warehouse").performClick()
         assertTrue(openedStorage)
+
+        composeRule.onNodeWithTag("hq_building_fuel_wash_bay").performClick()
+        assertTrue(openedFuelStorage)
 
         composeRule.onNodeWithTag("hq_exit_button").performClick()
         composeRule.onNodeWithTag("city_map_canvas").assertIsDisplayed()
@@ -405,6 +417,75 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("workshop_exit_button").performClick()
         assertTrue(exited)
     }
+
+    @Test
+    fun `fuel terminal orders diesel and oil to HQ tank and pumps into fleet with real burn`() {
+        val fakeGarageRepo = FakeGarageRepository()
+        val fakeCompanyRepo = FakeCompanyRepository().apply {
+            seedCompany("Ironclad Freight", capital = 50_000)
+        }
+        val garageVm = GarageViewModel(fakeGarageRepo, fakeCompanyRepo)
+        var screenMode by mutableStateOf(0) // 0 = Terminal, 1 = HQ Fuel Storage
+
+        composeRule.setContent {
+            val gState by garageVm.uiState.collectAsStateWithLifecycle()
+            HighwayTruckerTheme {
+                if (screenMode == 0) {
+                    FuelTerminalScreen(
+                        uiState = gState,
+                        onOrderFuel = garageVm::onOrderFuelFromTerminal,
+                        onRefreshMarketQuote = garageVm::onRefreshFuelMarketQuote,
+                        onOpenHqFuelStorage = { screenMode = 1 },
+                        onDismissNotice = garageVm::onDismissNotice,
+                        onExit = {},
+                    )
+                } else {
+                    FuelStorageScreen(
+                        uiState = gState,
+                        onSelectTab = garageVm::onSelectFuelStorageTab,
+                        onRefuelTruck = garageVm::onRefuelTruck,
+                        onRefuelAllFromHqTank = garageVm::onRefuelAllFromHqTank,
+                        onTopUpTruckOil = garageVm::onTopUpTruckOil,
+                        onUpgradeDieselTank = garageVm::onUpgradeHqDieselTank,
+                        onUpgradeOilTank = garageVm::onUpgradeHqOilTank,
+                        onRunDynamicFuelTrip = garageVm::onRunDynamicFuelTrip,
+                        onOpenFuelTerminal = { screenMode = 0 },
+                        onDismissNotice = garageVm::onDismissNotice,
+                        onExit = {},
+                    )
+                }
+            }
+        }
+
+        val startingTankGal = garageVm.uiState.value.fuelStorage.dieselGallons
+        val startingOilQt = garageVm.uiState.value.fuelStorage.oilQuarts
+
+        composeRule.onNodeWithTag("fuel_terminal_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("terminal_order_submit_button").performScrollTo().performClick()
+
+        val afterOrderStorage = garageVm.uiState.value.fuelStorage
+        assertTrue(afterOrderStorage.dieselGallons > startingTankGal)
+        assertTrue(afterOrderStorage.oilQuarts > startingOilQt)
+        assertTrue((fakeCompanyRepo.current?.capitalDollars ?: 50_000) < 50_000)
+
+        // Switch to HQ Fuel Storage & pump TRK-01 from HQ tank
+        composeRule.onNodeWithTag("open_hq_tank_from_terminal_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("fuel_storage_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("fuel_storage_tank_canvas").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("fuel_storage_refuel_aero_sleeper").performScrollTo().performClick()
+        val fueledAero = garageVm.uiState.value.trucks.first { it.id == "aero_sleeper" }
+        assertEquals(100, fueledAero.fuelPercent)
+        assertTrue(garageVm.uiState.value.fuelStorage.dieselGallons < afterOrderStorage.dieselGallons)
+
+        // Switch to Burn & Trips simulator and run a 250 mi dynamic fuel burn
+        composeRule.onNodeWithTag("fuel_storage_tab_2").performClick()
+        composeRule.onNodeWithTag("sim_trip_250_aero_sleeper").performScrollTo().performClick()
+        val afterTripAero = garageVm.uiState.value.trucks.first { it.id == "aero_sleeper" }
+        assertTrue(afterTripAero.fuelGallons < fueledAero.fuelGallons)
+        assertTrue(afterTripAero.oilQuarts < fueledAero.oilQuarts)
+        assertEquals(fueledAero.odometerMiles + 250, afterTripAero.odometerMiles)
+    }
 }
 
 private class FakeCompanyRepository : CompanyRepository {
@@ -436,6 +517,12 @@ private class FakeCompanyRepository : CompanyRepository {
     override suspend fun spendCapital(amountDollars: Int): Boolean =
         purchaseAsset(costDollars = amountDollars, rigDelta = 0)
 
+    override suspend fun creditCapital(amountDollars: Int) {
+        if (amountDollars <= 0) return
+        val profile = state.value ?: return
+        state.value = profile.copy(capitalDollars = profile.capitalDollars + amountDollars)
+    }
+
     override suspend fun purchaseAsset(costDollars: Int, rigDelta: Int): Boolean {
         val profile = state.value ?: return false
         if (profile.capitalDollars < costDollars) return false
@@ -462,6 +549,17 @@ private class FakeGarageRepository : GarageRepository {
 
     override suspend fun saveTrailers(trailers: List<GarageTrailer>) {
         state.value = state.value.copy(trailers = trailers)
+    }
+
+    override suspend fun saveFuelStorage(fuelStorage: com.example.ui.fuel.FuelStorageState) {
+        state.value = state.value.copy(fuelStorage = fuelStorage)
+    }
+
+    override suspend fun saveFleetAndFuel(
+        trucks: List<GarageTruck>,
+        fuelStorage: com.example.ui.fuel.FuelStorageState,
+    ) {
+        state.value = state.value.copy(trucks = trucks, fuelStorage = fuelStorage)
     }
 
     override suspend fun addPurchasedTruck(truck: GarageTruck) {

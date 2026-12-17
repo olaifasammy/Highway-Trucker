@@ -7,6 +7,10 @@ import com.example.ui.dealership.TruckDealershipUiState
 import com.example.ui.dealership.buildFullOptionConfig
 import com.example.ui.dealership.calculateConfiguredTruck
 import com.example.ui.dealership.isFullOptionConfig
+import com.example.ui.fuel.FuelStorageState
+import com.example.ui.fuel.FuelTankTier
+import com.example.ui.fuel.calculateFuelTerminalOrderQuote
+import com.example.ui.fuel.previewDynamicTripSimulation
 import com.example.ui.garage.AxleConfiguration
 import com.example.ui.garage.CablingPackage
 import com.example.ui.garage.DispatchPolicy
@@ -252,5 +256,55 @@ class ExampleUnitTest {
 
         assertTrue(aero.effectiveMpg(flatbed) > aero.effectiveMpg(reefer))
         assertTrue(aero.effectiveMpg(reefer) > aero.effectiveMpg(lowboy))
+    }
+
+    @Test
+    fun fuelSystem_handlesDynamicNonStaticCapacityBulkQuotesAndRealBurn() {
+        val state = GarageUiState()
+        val aero = state.trucks.first { it.id == "aero_sleeper" }
+        val dryVan = state.trailers.first { it.id == "dry_van" }
+
+        // 1. Capacity upgrade must keep existing gallons rather than magically refilling static %
+        val initialGallons = aero.fuelGallons
+        val upgraded = aero.copy(
+            baseFuelCapacityGal = 320,
+            installedUpgrades = setOf(TruckUpgradeId.LONG_RANGE_TANKS),
+        )
+        assertEquals(380, upgraded.effectiveFuelCapacityGal)
+        assertEquals(initialGallons, upgraded.fuelGallons, 0.01f)
+        assertTrue(upgraded.fuelPercent < aero.fuelPercent)
+
+        // 2. Fuel economy degrades realistically with cargo weight, worn engine, and low oil
+        val fullLoadMpg = aero.effectiveMpg(dryVan, cargoLoadFraction = 1.0f)
+        val lightLoadMpg = aero.effectiveMpg(dryVan, cargoLoadFraction = 0.2f)
+        val wornEngine = aero.withUpdatedPart(TruckPartType.ENGINE_BLOCK, 45)
+        val lowOil = aero.copy(oilQuarts = 12f)
+
+        assertTrue(lightLoadMpg > fullLoadMpg)
+        assertTrue(aero.effectiveMpg(dryVan) > wornEngine.effectiveMpg(dryVan))
+        assertTrue(aero.effectiveMpg(dryVan) > lowOil.effectiveMpg(dryVan))
+        assertTrue(wornEngine.oilBurnPer100Miles > aero.oilBurnPer100Miles)
+
+        // 3. Trip simulation calculates real gallon & oil burn
+        val sim250 = previewDynamicTripSimulation(aero, dryVan, miles = 250, loadFraction = 1.0f)
+        assertTrue(sim250.gallonsBurned > 25f)
+        assertTrue(sim250.oilQuartsBurned > 0.2f)
+
+        // 4. Terminal wholesale tier pricing & tank headroom enforcement
+        val starterTank = FuelStorageState()
+        val spotQuote = calculateFuelTerminalOrderQuote(dieselGallons = 500, oilQuarts = 24, storage = starterTank)
+        assertTrue(spotQuote.canFitInTank)
+        assertEquals(45, spotQuote.deliveryFeeDollars)
+        assertEquals(0, spotQuote.discountPercent)
+        assertTrue(spotQuote.savingsVsRetailDollars > 0)
+
+        val oversizedQuote = calculateFuelTerminalOrderQuote(dieselGallons = 4_500, oilQuarts = 0, storage = starterTank)
+        assertFalse(oversizedQuote.canFitInTank)
+
+        val largeTank = starterTank.copy(dieselTankTier = FuelTankTier.TIER_2_12000)
+        val fullTankerQuote = calculateFuelTerminalOrderQuote(dieselGallons = 4_000, oilQuarts = 60, storage = largeTank)
+        assertTrue(fullTankerQuote.canFitInTank)
+        assertEquals(9, fullTankerQuote.discountPercent)
+        assertEquals(0, fullTankerQuote.deliveryFeeDollars)
     }
 }

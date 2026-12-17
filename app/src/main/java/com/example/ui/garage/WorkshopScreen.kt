@@ -622,6 +622,7 @@ private fun WorkshopTruckBayView(
         when (uiState.workshopBayTab) {
             WorkshopBayTab.REPAIR_PARTS -> WorkshopTruckRepairTab(
                 truck = truck,
+                hqTankHasDiesel = uiState.fuelStorage.dieselGallons >= 0.5f,
                 onRepairTruckPart = onRepairTruckPart,
                 onRepairTruckZone = onRepairTruckZone,
                 onRepairAllTruckParts = onRepairAllTruckParts,

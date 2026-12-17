@@ -258,7 +258,20 @@ data class ConfiguredTruckPreview(
             sleeperPackage = config.sleeperPackage,
             cablingPackage = config.cablingPackage,
             governorMph = cruiseSpeedMph.coerceAtMost(listing.maxGovernorMph),
-            fuelPercent = if (listing.condition == ListingCondition.BRAND_NEW) 100 else 74,
+            fuelGallons = if (listing.condition == ListingCondition.BRAND_NEW) {
+                fuelCapacityGal.toFloat()
+            } else {
+                fuelCapacityGal * 0.74f
+            },
+            oilQuarts = if (listing.condition == ListingCondition.BRAND_NEW) {
+                when {
+                    engine.horsepower >= 580 -> 44f
+                    engine.horsepower >= 500 -> 40f
+                    else -> 36f
+                }
+            } else {
+                32f
+            },
             engineHealth = listing.engineHealth,
             tireHealth = listing.tireHealth,
             brakeHealth = listing.brakeHealth,

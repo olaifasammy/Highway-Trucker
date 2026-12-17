@@ -135,12 +135,13 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
     ),
     CityBuilding(
         type = CityBuildingType.FUEL_DEPOT,
-        name = "Diesel Terminal",
+        name = "Fuel Terminal",
         district = "East Interchange",
-        description = "High-flow commercial diesel lanes and bulk carrier fuel cards.",
+        description = "Wholesale diesel & 15W-40 engine oil terminal. Order bulk deliveries straight into your HQ Storage Tank.",
         mapX = 0.85f,
         mapY = 0.45f,
         pinColor = Color(0xFFEF6820),
+        hasNotification = true,
     ),
     CityBuilding(
         type = CityBuildingType.FREIGHT_PORT,
@@ -175,9 +176,9 @@ fun defaultHqBuildings(companyName: String): List<HqBuilding> = listOf(
     ),
     HqBuilding(
         type = HqBuildingType.FUEL_WASH_BAY,
-        name = "Fuel & Wash Bay",
-        role = "Entry Fuel Island",
-        description = "Dual high-flow diesel lanes with queuing apron, oil-water separator pad, and drive-through rig wash.",
+        name = "Fuel Tank & Bay",
+        role = "Bulk Storage & Fuel Island",
+        description = "On-site bulk diesel storage tank, 15W-40 oil drum reserve, dual fuel island lanes, and dynamic trip burn telemetry.",
         normX = 0.58f,
         normY = 0.550f,
         normW = 0.23f,

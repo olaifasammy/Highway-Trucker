@@ -23,6 +23,7 @@ interface CompanyRepository {
     val activeCompany: Flow<CompanyProfile?>
     suspend fun createCompany(rawName: String): CompanyProfile
     suspend fun spendCapital(amountDollars: Int): Boolean
+    suspend fun creditCapital(amountDollars: Int)
     suspend fun purchaseAsset(costDollars: Int, rigDelta: Int): Boolean
     suspend fun clearCompany()
 }
@@ -70,6 +71,14 @@ class DataStoreCompanyRepository(
 
     override suspend fun spendCapital(amountDollars: Int): Boolean =
         purchaseAsset(costDollars = amountDollars, rigDelta = 0)
+
+    override suspend fun creditCapital(amountDollars: Int) {
+        if (amountDollars <= 0) return
+        context.companyDataStore.edit { prefs ->
+            val current = prefs[KEY_COMPANY_CAPITAL] ?: 50_000
+            prefs[KEY_COMPANY_CAPITAL] = current + amountDollars
+        }
+    }
 
     override suspend fun purchaseAsset(costDollars: Int, rigDelta: Int): Boolean {
         if (costDollars < 0) return false

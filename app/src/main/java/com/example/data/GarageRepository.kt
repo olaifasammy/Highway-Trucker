@@ -6,6 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.fuel.FuelOrderDeliveryRecord
+import com.example.ui.fuel.FuelStorageState
+import com.example.ui.fuel.FuelTankTier
+import com.example.ui.fuel.OilDrumTier
 import com.example.ui.garage.AxleConfiguration
 import com.example.ui.garage.CablingPackage
 import com.example.ui.garage.DispatchPolicy
@@ -37,12 +41,15 @@ import org.json.JSONObject
 data class PersistedGarageState(
     val trucks: List<GarageTruck> = defaultGarageTrucks(),
     val trailers: List<GarageTrailer> = defaultGarageTrailers(),
+    val fuelStorage: FuelStorageState = FuelStorageState(),
 )
 
 interface GarageRepository {
     val garageState: Flow<PersistedGarageState>
     suspend fun saveTrucks(trucks: List<GarageTruck>)
     suspend fun saveTrailers(trailers: List<GarageTrailer>)
+    suspend fun saveFuelStorage(fuelStorage: FuelStorageState)
+    suspend fun saveFleetAndFuel(trucks: List<GarageTruck>, fuelStorage: FuelStorageState)
     suspend fun addPurchasedTruck(truck: GarageTruck)
     suspend fun addPurchasedTrailer(trailer: GarageTrailer)
 }
@@ -59,9 +66,11 @@ class DataStoreGarageRepository(
         context.garageDataStore.data.map { prefs ->
             val trucks = prefs[KEY_TRUCKS_JSON]?.let(::decodeTrucks) ?: defaultGarageTrucks()
             val trailers = prefs[KEY_TRAILERS_JSON]?.let(::decodeTrailers) ?: defaultGarageTrailers()
+            val fuelStorage = prefs[KEY_FUEL_STORAGE_JSON]?.let(::decodeFuelStorage) ?: FuelStorageState()
             PersistedGarageState(
                 trucks = trucks.ifEmpty { defaultGarageTrucks() },
                 trailers = trailers.ifEmpty { defaultGarageTrailers() },
+                fuelStorage = fuelStorage,
             )
         }
 
@@ -74,6 +83,19 @@ class DataStoreGarageRepository(
     override suspend fun saveTrailers(trailers: List<GarageTrailer>) {
         context.garageDataStore.edit { prefs ->
             prefs[KEY_TRAILERS_JSON] = encodeTrailers(trailers)
+        }
+    }
+
+    override suspend fun saveFuelStorage(fuelStorage: FuelStorageState) {
+        context.garageDataStore.edit { prefs ->
+            prefs[KEY_FUEL_STORAGE_JSON] = encodeFuelStorage(fuelStorage)
+        }
+    }
+
+    override suspend fun saveFleetAndFuel(trucks: List<GarageTruck>, fuelStorage: FuelStorageState) {
+        context.garageDataStore.edit { prefs ->
+            prefs[KEY_TRUCKS_JSON] = encodeTrucks(trucks)
+            prefs[KEY_FUEL_STORAGE_JSON] = encodeFuelStorage(fuelStorage)
         }
     }
 
@@ -143,6 +165,10 @@ class DataStoreGarageRepository(
                     "installedUpgrades",
                     JSONArray().apply { t.installedUpgrades.forEach { put(it.storageKey) } },
                 )
+                put("fuelGallons", t.fuelGallons.toDouble())
+                put("oilQuarts", t.oilQuarts.toDouble())
+                put("lifetimeGallonsBurned", t.lifetimeGallonsBurned.toDouble())
+                if (t.lastTripMpg != null) put("lastTripMpg", t.lastTripMpg.toDouble())
                 put("fuelPercent", t.fuelPercent)
                 put("engineHealth", t.engineHealth)
                 put("tireHealth", t.tireHealth)
@@ -287,7 +313,15 @@ class DataStoreGarageRepository(
                         autoDispatchEnabled = o.optBoolean("autoDispatchEnabled", true),
                         assignedDriverId = o.optString("assignedDriverId").takeIf { it.isNotBlank() },
                         installedUpgrades = upgrades,
-                        fuelPercent = o.optInt("fuelPercent", 80),
+                        fuelGallons = if (o.has("fuelGallons")) {
+                            o.optDouble("fuelGallons", 180.0).toFloat()
+                        } else {
+                            val cap = o.getInt("baseFuelCapacityGal") + upgrades.sumOf { it.fuelCapBonusGal }
+                            cap * (o.optInt("fuelPercent", 80) / 100f)
+                        },
+                        oilQuarts = o.optDouble("oilQuarts", 36.0).toFloat(),
+                        lifetimeGallonsBurned = o.optDouble("lifetimeGallonsBurned", 0.0).toFloat(),
+                        lastTripMpg = if (o.has("lastTripMpg")) o.optDouble("lastTripMpg").toFloat() else null,
                         engineHealth = engH,
                         tireHealth = tireH,
                         brakeHealth = brakeH,
@@ -389,8 +423,83 @@ class DataStoreGarageRepository(
         }
     }.getOrNull()
 
+    private fun encodeFuelStorage(state: FuelStorageState): String {
+        val ordersArr = JSONArray()
+        state.recentOrders.forEach { rec ->
+            ordersArr.put(
+                JSONObject().apply {
+                    put("id", rec.id)
+                    put("dieselGallons", rec.dieselGallons)
+                    put("oilQuarts", rec.oilQuarts)
+                    put("totalPaidDollars", rec.totalPaidDollars)
+                    put("tierLabel", rec.tierLabel)
+                    put("effectiveDieselUnitPrice", rec.effectiveDieselUnitPrice.toDouble())
+                },
+            )
+        }
+        return JSONObject().apply {
+            put("dieselTankTier", state.dieselTankTier.storageKey)
+            put("dieselGallons", state.dieselGallons.toDouble())
+            put("dieselAvgCostPerGal", state.dieselAvgCostPerGal.toDouble())
+            put("oilTankTier", state.oilTankTier.storageKey)
+            put("oilQuarts", state.oilQuarts.toDouble())
+            put("oilAvgCostPerQt", state.oilAvgCostPerQt.toDouble())
+            put("dieselSpotPricePerGal", state.dieselSpotPricePerGal.toDouble())
+            put("oilSpotPricePerQt", state.oilSpotPricePerQt.toDouble())
+            put("quoteCycleIndex", state.quoteCycleIndex)
+            put("totalGallonsOrdered", state.totalGallonsOrdered)
+            put("totalQuartsOrdered", state.totalQuartsOrdered)
+            put("totalGallonsBurned", state.totalGallonsBurned.toDouble())
+            put("totalMilesSimulated", state.totalMilesSimulated)
+            put("recentOrders", ordersArr)
+        }.toString()
+    }
+
+    private fun decodeFuelStorage(raw: String): FuelStorageState? = runCatching {
+        val o = JSONObject(raw)
+        val dieselTierKey = o.optString("dieselTankTier")
+        val oilTierKey = o.optString("oilTankTier")
+        val ordersArr = o.optJSONArray("recentOrders")
+        val orders = buildList {
+            if (ordersArr != null) {
+                for (i in 0 until ordersArr.length()) {
+                    val rec = ordersArr.getJSONObject(i)
+                    add(
+                        FuelOrderDeliveryRecord(
+                            id = rec.optString("id", "ord_$i"),
+                            dieselGallons = rec.optInt("dieselGallons", 0),
+                            oilQuarts = rec.optInt("oilQuarts", 0),
+                            totalPaidDollars = rec.optInt("totalPaidDollars", 0),
+                            tierLabel = rec.optString("tierLabel", "Terminal Delivery"),
+                            effectiveDieselUnitPrice = rec.optDouble("effectiveDieselUnitPrice", 3.42).toFloat(),
+                        ),
+                    )
+                }
+            }
+        }
+        FuelStorageState(
+            dieselTankTier = FuelTankTier.entries.firstOrNull { it.storageKey == dieselTierKey }
+                ?: FuelTankTier.TIER_1_5000,
+            dieselGallons = o.optDouble("dieselGallons", 1_250.0).toFloat().coerceAtLeast(0f),
+            dieselAvgCostPerGal = o.optDouble("dieselAvgCostPerGal", 3.48).toFloat(),
+            oilTankTier = OilDrumTier.entries.firstOrNull { it.storageKey == oilTierKey }
+                ?: OilDrumTier.DRUM_200_QT,
+            oilQuarts = o.optDouble("oilQuarts", 64.0).toFloat().coerceAtLeast(0f),
+            oilAvgCostPerQt = o.optDouble("oilAvgCostPerQt", 6.10).toFloat(),
+            dieselSpotPricePerGal = o.optDouble("dieselSpotPricePerGal", 3.42).toFloat(),
+            oilSpotPricePerQt = o.optDouble("oilSpotPricePerQt", 5.85).toFloat(),
+            quoteCycleIndex = o.optInt("quoteCycleIndex", 0),
+            totalGallonsOrdered = o.optInt("totalGallonsOrdered", 0),
+            totalQuartsOrdered = o.optInt("totalQuartsOrdered", 0),
+            totalGallonsBurned = o.optDouble("totalGallonsBurned", 0.0).toFloat(),
+            totalMilesSimulated = o.optInt("totalMilesSimulated", 0),
+            recentOrders = orders,
+        )
+    }.getOrNull()
+
     companion object {
         private val KEY_TRUCKS_JSON = stringPreferencesKey("owned_trucks_json")
         private val KEY_TRAILERS_JSON = stringPreferencesKey("owned_trailers_json")
+        private val KEY_FUEL_STORAGE_JSON = stringPreferencesKey("fuel_storage_json")
     }
 }

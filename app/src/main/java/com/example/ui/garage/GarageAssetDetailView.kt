@@ -129,6 +129,7 @@ internal fun TruckDetailSettingsView(
 
             TruckDetailTab.SERVICE_SPECS -> TruckServiceAndSpecsTab(
                 truck = truck,
+                hqTankHasDiesel = uiState.fuelStorage.dieselGallons >= 0.5f,
                 onRefuelTruck = onRefuelTruck,
                 onServiceTruck = onServiceTruck,
             )

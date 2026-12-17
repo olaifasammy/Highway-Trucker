@@ -94,4 +94,10 @@
     <!-- Service Workshop -->
     <string name="workshop_title">Service Workshop</string>
     <string name="cd_exit_workshop">Exit service workshop back to HQ</string>
+
+    <!-- Fuel Terminal & HQ Fuel Storage -->
+    <string name="fuel_terminal_title">Fuel Terminal</string>
+    <string name="cd_exit_fuel_terminal">Exit fuel terminal back to city map</string>
+    <string name="fuel_storage_title">Fuel Tank &amp; Island</string>
+    <string name="cd_exit_fuel_storage">Exit fuel storage back to HQ</string>
 </resources>

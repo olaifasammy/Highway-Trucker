@@ -5,6 +5,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import com.example.R
+import com.example.ui.fuel.FuelStorageState
+import com.example.ui.fuel.FuelStorageTab
+import com.example.ui.fuel.HIGHWAY_RETAIL_DIESEL_PER_GAL
+import com.example.ui.fuel.HIGHWAY_RETAIL_OIL_PER_QT
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HighwayGold
 import kotlin.math.roundToInt
@@ -996,8 +1000,11 @@ data class GarageTruck(
     val autoDispatchEnabled: Boolean = true,
     val assignedDriverId: String? = null,
     val installedUpgrades: Set<TruckUpgradeId> = emptySet(),
-    // Telemetry & Full-Part Health
-    val fuelPercent: Int = 82,
+    // Telemetry, Live Non-Static Fuel/Oil & Full-Part Health
+    val fuelGallons: Float = (baseFuelCapacityGal * 0.80f),
+    val oilQuarts: Float = 36f,
+    val lifetimeGallonsBurned: Float = 0f,
+    val lastTripMpg: Float? = null,
     val engineHealth: Int = 94,
     val tireHealth: Int = 86,
     val brakeHealth: Int = 91,
@@ -1072,6 +1079,32 @@ data class GarageTruck(
     val effectiveFuelCapacityGal: Int
         get() = baseFuelCapacityGal + installedUpgrades.sumOf { it.fuelCapBonusGal }
 
+    val fuelPercent: Int
+        get() = ((fuelGallons / effectiveFuelCapacityGal.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+
+    val missingFuelGallons: Float
+        get() = (effectiveFuelCapacityGal.toFloat() - fuelGallons).coerceAtLeast(0f)
+
+    val oilCapacityQuarts: Int
+        get() = when {
+            horsepower >= 580 -> 44
+            horsepower >= 500 -> 40
+            else -> 36
+        }
+
+    val oilPercent: Int
+        get() = ((oilQuarts / oilCapacityQuarts.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+
+    val missingOilQuarts: Float
+        get() = (oilCapacityQuarts.toFloat() - oilQuarts).coerceAtLeast(0f)
+
+    val oilBurnPer100Miles: Float
+        get() {
+            val wornEng = ((100 - partHealth(TruckPartType.ENGINE_BLOCK)) * 0.008f).coerceAtLeast(0f)
+            val hpFactor = (horsepower / 500f).coerceIn(0.85f, 1.35f)
+            return (0.14f * hpFactor + wornEng)
+        }
+
     val effectiveGcwrLbs: Int
         get() = (baseGcwrLbs + installedUpgrades.sumOf { it.gcwrBonusLbs }).coerceAtLeast(64_000)
 
@@ -1082,12 +1115,14 @@ data class GarageTruck(
     val effectiveTurningRadiusFt: Float
         get() = turningRadiusFt.coerceIn(19.5f, 36.0f)
 
+    val retailRefuelCostDollars: Int
+        get() = (missingFuelGallons * HIGHWAY_RETAIL_DIESEL_PER_GAL).roundToInt()
+
     val refuelCostDollars: Int
-        get() {
-            val missingFraction = ((100 - fuelPercent).coerceAtLeast(0)) / 100f
-            val gallonsNeeded = effectiveFuelCapacityGal * missingFraction
-            return (gallonsNeeded * 3.85f).roundToInt()
-        }
+        get() = retailRefuelCostDollars
+
+    val retailOilCostDollars: Int
+        get() = (missingOilQuarts * HIGHWAY_RETAIL_OIL_PER_QT).roundToInt()
 
     val serviceCostDollars: Int
         get() = TruckPartType.entries.sumOf { partRepairCost(it) }
@@ -1102,17 +1137,58 @@ data class GarageTruck(
             "Requires Stage ${upgrade.requiredTierLevel} chassis (${tuningTier.label} ceiling)"
         }
 
-    fun effectiveMpg(attachedTrailer: GarageTrailer?): Float {
+    fun effectiveMpg(
+        attachedTrailer: GarageTrailer?,
+        cargoLoadFraction: Float = 1.0f,
+    ): Float {
         val upgradeBonus = installedUpgrades.sumOf { it.mpgBonus.toDouble() }.toFloat()
         val over60 = (governorMph - 60).coerceAtLeast(0)
         val aeroPenalty = over60 * (effectiveDragCoeff * 0.145f)
         val under60Bonus = (60 - governorMph).coerceAtLeast(0) * 0.07f
-        val trailerPenalty = attachedTrailer?.bodyType?.mpgDragPenalty ?: 0f
+
+        val trailerDrag = attachedTrailer?.bodyType?.mpgDragPenalty ?: 0f
+        val loadFactorClamped = cargoLoadFraction.coerceIn(0f, 1f)
+        val cargoWeightPenalty = if (attachedTrailer != null) {
+            val loadedLbs = attachedTrailer.tareWeightLbs + attachedTrailer.maxPayloadLbs * loadFactorClamped
+            ((loadedLbs / 60_000f) * 0.42f)
+        } else {
+            0f
+        }
         val ecoTireBonus = if (attachedTrailer?.tireRule == TrailerTireRule.LOW_ROLL_ECO) 0.3f else 0f
-        val raw = (baseMpg + upgradeBonus + under60Bonus - aeroPenalty - trailerPenalty + ecoTireBonus) *
-            dispatchPolicy.mpgMultiplier
-        return raw.coerceIn(3.9f, 11.2f)
+
+        // Real mechanical & oil efficiency degradation (healthy engines/oil save fuel; worn turbos/injectors/low oil burn more!)
+        val powertrainAvg = (
+            partHealth(TruckPartType.ENGINE_BLOCK) +
+                partHealth(TruckPartType.TURBO_INTERCOOLER) +
+                partHealth(TruckPartType.FUEL_TANKS_LINES) +
+                partHealth(TruckPartType.COOLING_EXHAUST)
+            ) / 4f
+        val mechPenalty = ((100f - powertrainAvg).coerceAtLeast(0f) * 0.018f)
+        val oilPenalty = if (oilPercent < 70) ((70 - oilPercent) * 0.014f) else 0f
+
+        val raw = (
+            baseMpg + upgradeBonus + under60Bonus -
+                aeroPenalty - trailerDrag - cargoWeightPenalty - mechPenalty - oilPenalty + ecoTireBonus
+            ) * dispatchPolicy.mpgMultiplier
+        return raw.coerceIn(3.4f, 11.4f)
     }
+
+    fun bobtailMpg(): Float = effectiveMpg(attachedTrailer = null, cargoLoadFraction = 0f)
+
+    fun gradeMpg(
+        attachedTrailer: GarageTrailer?,
+        cargoLoadFraction: Float = 1.0f,
+    ): Float = (effectiveMpg(attachedTrailer, cargoLoadFraction) * 0.62f).coerceIn(2.2f, 8.0f)
+
+    fun gallonsPer100Miles(
+        attachedTrailer: GarageTrailer?,
+        cargoLoadFraction: Float = 1.0f,
+    ): Float = 100f / effectiveMpg(attachedTrailer, cargoLoadFraction)
+
+    fun gallonsPerHourAtCruise(
+        attachedTrailer: GarageTrailer?,
+        cargoLoadFraction: Float = 1.0f,
+    ): Float = governorMph.toFloat() / effectiveMpg(attachedTrailer, cargoLoadFraction)
 
     fun gradeClimbMph(attachedTrailer: GarageTrailer?): Int {
         val grossWeightTons = ((tareWeightLbs + (attachedTrailer?.let { it.tareWeightLbs + it.maxPayloadLbs } ?: 59_000)) / 2000f)
@@ -1127,6 +1203,12 @@ data class GarageTruck(
     }
 
     fun estimatedRangeMiles(attachedTrailer: GarageTrailer?): Int {
+        val reserveGallons = effectiveFuelCapacityGal * (fuelReservePercent / 100f)
+        val usableGallons = (fuelGallons - reserveGallons).coerceAtLeast(0f)
+        return (usableGallons * effectiveMpg(attachedTrailer)).roundToInt()
+    }
+
+    fun fullTankRangeMiles(attachedTrailer: GarageTrailer?): Int {
         val usableGallons = effectiveFuelCapacityGal * ((100 - fuelReservePercent) / 100f)
         return (usableGallons * effectiveMpg(attachedTrailer)).roundToInt()
     }
@@ -1234,6 +1316,8 @@ data class GarageUiState(
     val trucks: List<GarageTruck> = defaultGarageTrucks(),
     val trailers: List<GarageTrailer> = defaultGarageTrailers(),
     val drivers: List<FleetDriver> = defaultFleetDrivers(),
+    val fuelStorage: FuelStorageState = FuelStorageState(),
+    val fuelStorageTab: FuelStorageTab = FuelStorageTab.FUEL_ISLAND,
     val statusNotice: String? = null,
 ) {
     val avgTruckCondition: Int
@@ -1301,7 +1385,8 @@ fun defaultGarageTrucks(): List<GarageTruck> = listOf(
         cablingPackage = CablingPackage.STANDARD_7WAY,
         governorMph = 65,
         assignedDriverId = "m_vance",
-        fuelPercent = 78,
+        fuelGallons = 187.2f,
+        oilQuarts = 36f,
         engineHealth = 93,
         tireHealth = 86,
         brakeHealth = 89,
@@ -1358,7 +1443,8 @@ fun defaultGarageTrucks(): List<GarageTruck> = listOf(
         cablingPackage = CablingPackage.REEFER_AUX_POWER,
         dispatchPolicy = DispatchPolicy.BALANCED_LINEHAUL,
         governorMph = 64,
-        fuelPercent = 64,
+        fuelGallons = 192.0f,
+        oilQuarts = 34f,
         engineHealth = 86,
         tireHealth = 79,
         brakeHealth = 81,

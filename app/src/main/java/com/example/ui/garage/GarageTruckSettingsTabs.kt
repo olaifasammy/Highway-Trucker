@@ -426,26 +426,27 @@ internal fun TruckTuningAndRulesTab(
 @Composable
 internal fun TruckServiceAndSpecsTab(
     truck: GarageTruck,
+    hqTankHasDiesel: Boolean,
     onRefuelTruck: (String) -> Unit,
     onServiceTruck: (String) -> Unit,
 ) {
-    val refuelCost = truck.refuelCostDollars
+    val refuelCost = truck.retailRefuelCostDollars
     val serviceCost = truck.serviceCostDollars
+    val fuelLabel = "Diesel Tank (${String.format(Locale.US, "%.1f", truck.fuelGallons)} / ${truck.effectiveFuelCapacityGal} gal)"
+    val oilLabel = "Engine Oil (${String.format(Locale.US, "%.1f", truck.oilQuarts)} / ${truck.oilCapacityQuarts} qt)"
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsGroupCard(
             title = "Mechanical Telemetry & Service",
-            subtitle = "Keep drivetrain, tires, brakes, and fifth wheel healthy to avoid breakdowns.",
+            subtitle = "Keep drivetrain, oil, tires, brakes, and fifth wheel healthy to prevent fuel penalty.",
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 HealthGaugeRow(label = "Engine & Drivetrain", percent = truck.engineHealth)
                 HealthGaugeRow(label = "Steer & Drive Tires", percent = truck.tireHealth)
                 HealthGaugeRow(label = "Air Brakes & Suspension", percent = truck.brakeHealth)
                 HealthGaugeRow(label = "Fifth-Wheel Saddle", percent = truck.couplingHealth)
-                HealthGaugeRow(
-                    label = "Diesel Tank (${truck.effectiveFuelCapacityGal} gal)",
-                    percent = truck.fuelPercent,
-                )
+                HealthGaugeRow(label = fuelLabel, percent = truck.fuelPercent)
+                HealthGaugeRow(label = oilLabel, percent = truck.oilPercent)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -456,7 +457,7 @@ internal fun TruckServiceAndSpecsTab(
             ) {
                 OutlinedButton(
                     onClick = { onRefuelTruck(truck.id) },
-                    enabled = truck.fuelPercent < 100 && refuelCost > 0,
+                    enabled = truck.missingFuelGallons > 0.25f && truck.fuelPercent < 100,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("truck_refuel_button"),
@@ -474,7 +475,11 @@ internal fun TruckServiceAndSpecsTab(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (truck.fuelPercent >= 100) "Full Tank" else "Refuel $$refuelCost",
+                        text = when {
+                            truck.fuelPercent >= 100 || truck.missingFuelGallons <= 0.25f -> "Full Tank"
+                            hqTankHasDiesel -> "HQ Tank (+${String.format(Locale.US, "%.0f", truck.missingFuelGallons)}g)"
+                            else -> "Retail $$refuelCost"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                         fontWeight = FontWeight.Bold,
                     )
@@ -530,7 +535,9 @@ internal fun TruckServiceAndSpecsTab(
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
             LedgerSpecRow("Dock Bay Clearance", truck.dockBayClass)
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
-            LedgerSpecRow("Usable Fuel Range", "${truck.estimatedRangeMiles(null)} mi")
+            LedgerSpecRow("Usable Fuel Range", "${truck.estimatedRangeMiles(null)} mi (Full: ${truck.fullTankRangeMiles(null)} mi)")
+            HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
+            LedgerSpecRow("Burn Rate (Bobtail)", "${String.format(Locale.US, "%.1f", truck.gallonsPer100Miles(null))} gal/100mi")
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
             LedgerSpecRow("A-Check / Parts", "${truck.aCheckIntervalHours} hrs · ${String.format(Locale.US, "%.2fx", truck.partsCostFactor)}")
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
