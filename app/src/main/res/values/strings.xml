@@ -1,0 +1,97 @@
+<resources>
+    <string name="app_name">Highway Trucker</string>
+    <string name="dev_studio_name">AXLEWORKS</string>
+    <string name="dev_studio_sub">INTERACTIVE</string>
+    <string name="splash_loading_text">Starting dispatch engines…</string>
+    <string name="greeting_morning">GOOD MORNING</string>
+    <string name="greeting_afternoon">GOOD AFTERNOON</string>
+    <string name="greeting_evening">GOOD EVENING</string>
+    <string name="greeting_night">GOOD NIGHT</string>
+    <string name="welcome_subtitle">From a single sleeper cab to a coast-to-coast fleet.</string>
+    <string name="continue_hauling_label">CONTINUE HAULING</string>
+    <string name="company_stats_template">Day %1$d · %2$s · %3$s</string>
+    <string name="starting_capital">$50,000</string>
+    <string name="starting_rig_singular">1 Rig</string>
+    <string name="create_new_company">Create new company</string>
+    <string name="create_new_company_subtitle">Name your freight carrier and open headquarters</string>
+    <string name="company_name_label">Company name</string>
+    <string name="company_name_placeholder">e.g. Ironclad Freight Co.</string>
+    <string name="company_name_error_empty">Enter a company name to launch.</string>
+    <string name="company_name_error_short">Use at least 2 characters.</string>
+    <string name="submit_company">Establish Company</string>
+    <string name="cancel_action">Cancel</string>
+    <string name="new_badge">NEW</string>
+    <string name="charter_title">Starter Charter</string>
+    <string name="charter_description">Launch with $50,000 working capital, 1 sleeper cab, and open interstate freight contracts.</string>
+    <string name="highway_notes_title">Night Dispatch</string>
+    <string name="highway_notes_description">Your fleet headquarters is ready for routes, drivers, and upgrades.</string>
+    <string name="hq_sheet_title">Company Established</string>
+    <string name="hq_sheet_subtitle">Your carrier is registered and ready to enter your compound.</string>
+    <string name="hq_stat_capital_label">Working Capital</string>
+    <string name="hq_stat_fleet_label">Starting Fleet</string>
+    <string name="hq_stat_fleet_value">1 Sleeper Cab</string>
+    <string name="hq_stat_status_label">Dispatch Status</string>
+    <string name="hq_stat_status_value">Ready</string>
+    <string name="hq_sheet_enter_dashboard">Enter Company HQ</string>
+    <string name="hq_sheet_close">Back to Welcome</string>
+    <string name="hq_sheet_rename">Change Company</string>
+    <string name="cd_company_play">Enter company dashboard</string>
+    <string name="cd_toggle_create">Toggle create new company form</string>
+    <string name="cd_clear_input">Clear company name</string>
+
+    <!-- Dashboard & City / 3D HQ Compound -->
+    <string name="hud_day_rig_template">Day %1$d · %2$d Rig</string>
+    <string name="hud_working_capital_sub">Working Capital</string>
+    <string name="hud_highway_tag">I-80 Interstate</string>
+    <string name="mode_city_map">City Map</string>
+    <string name="mode_hq_3d">HQ Compound</string>
+    <string name="dock_enter_hq">Enter HQ Compound</string>
+    <string name="dock_view_city">Explore City Map</string>
+    <string name="cd_back_welcome">Return to welcome screen</string>
+    <string name="cd_exit_to_city">Exit back to city map</string>
+    <string name="cd_exit_building">Close building view</string>
+    <string name="city_building_tag">CITY DISTRICT</string>
+    <string name="hq_building_tag">HQ COMPOUND</string>
+    <string name="building_level_template">Level %1$d</string>
+    <string name="building_preview_note">View ready — operational modules will unlock in upcoming phases.</string>
+
+    <!-- Heavy Garage & Deep Fleet Management -->
+    <string name="garage_title">Fleet Garage</string>
+    <string name="garage_assets_summary_template">%1$d Tractors · %2$d Trailers · %3$d%% Avg</string>
+    <string name="cd_exit_garage">Exit garage back to HQ</string>
+    <string name="cd_back_to_fleet_list">Back to owned assets list</string>
+    <string name="cd_open_asset_settings">Open vehicle image and settings</string>
+    <string name="garage_filter_all">All (%1$d)</string>
+    <string name="garage_filter_tractors">Tractors (%1$d)</string>
+    <string name="garage_filter_trailers">Trailers (%1$d)</string>
+    <string name="garage_owned_tractors">OWNED TRACTORS</string>
+    <string name="garage_owned_trailers">OWNED TRAILERS</string>
+    <string name="garage_list_hint">Tap a tractor for bay &amp; settings</string>
+    <string name="garage_solo_badge">Solo · Bobtail</string>
+    <string name="garage_coupled_template">Coupled · %1$s</string>
+    <string name="garage_hitched_to_template">Hitched · %1$s</string>
+    <string name="garage_yard_reserve">Yard Reserve</string>
+    <string name="garage_unassigned_driver">No Driver</string>
+    <string name="garage_tab_hitch_dispatch">Hitch &amp; Ops</string>
+    <string name="garage_tab_tuning_rules">Tuning &amp; Rules</string>
+    <string name="garage_tab_service_specs">Service &amp; Specs</string>
+    <string name="garage_tab_assignment">Assignment</string>
+    <string name="garage_tab_maintenance">Service &amp; Specs</string>
+    <string name="garage_detach_action">Uncouple</string>
+
+    <!-- Company Storage -->
+    <string name="storage_title">Company Storage</string>
+    <string name="cd_exit_storage">Exit company storage back to HQ</string>
+    <string name="storage_owned_trailers">OWNED TRAILERS IN STORAGE</string>
+    <string name="storage_list_hint">Tap a trailer for config &amp; DOT</string>
+
+    <!-- Truck Dealership & Trailer Market -->
+    <string name="truck_dealership_title">Truck Dealership</string>
+    <string name="cd_exit_truck_dealership">Exit truck dealership back to city map</string>
+    <string name="trailer_market_title">Trailer Market</string>
+    <string name="cd_exit_trailer_market">Exit trailer market back to city map</string>
+
+    <!-- Service Workshop -->
+    <string name="workshop_title">Service Workshop</string>
+    <string name="cd_exit_workshop">Exit service workshop back to HQ</string>
+</resources>

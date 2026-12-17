@@ -1,0 +1,6 @@
+{
+  "name": "Highway Trucker",
+  "description": "A clean, modern mobile trucking company game starting with founding your freight company.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
