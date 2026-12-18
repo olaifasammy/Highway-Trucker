@@ -85,8 +85,10 @@ fun DrawScope.drawRealisticWaterBackground(
 }
 
 /**
- * Draws a realistic architectural building rooftop with parapet coping, drop shadow,
- * surface texture (corrugated steel ribs, pitched roof ridge, tar-membrane seams, or glass),
+ * Draws an ultra-realistic architectural building rooftop with multi-pass soft directional
+ * drop shadows, 2.5D extruded facade skirt, parapet inner-wall ambient occlusion,
+ * surface textures (corrugated steel ribs & skylights, hipped/gabled slate, tar-membrane
+ * seams & vents, specular glass atrium, or concrete terrace with solar arrays),
  * and rooftop mechanical details.
  */
 fun DrawScope.drawTexturedBuildingRoof(
@@ -97,35 +99,98 @@ fun DrawScope.drawTexturedBuildingRoof(
     scale: Float,
     accentTrim: Color? = null,
     addHvac: Boolean = true,
+    elevation: Float = 1f,
+    hasSolarPanels: Boolean = false,
 ) {
-    val cr = CornerRadius(3.5f * scale)
+    val cr = CornerRadius(3.2f * scale)
+    val elev = elevation.coerceIn(0.6f, 2.2f)
+    val shadowDx = 3.2f * scale * elev
+    val shadowDy = 4.2f * scale * elev
 
-    // Ambient ground drop shadow (south-east directional sun/moon shadow)
+    // 1. Multi-pass soft penumbra drop shadow (south-east directional light)
     drawRoundRect(
-        color = Color.Black.copy(alpha = 0.46f),
-        topLeft = Offset(topLeft.x + 3.5f * scale, topLeft.y + 4.5f * scale),
+        color = Color.Black.copy(alpha = 0.16f),
+        topLeft = Offset(topLeft.x + shadowDx * 1.45f, topLeft.y + shadowDy * 1.45f),
+        size = Size(size.width + 2.2f * scale, size.height + 2.2f * scale),
+        cornerRadius = CornerRadius(5f * scale),
+    )
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.26f),
+        topLeft = Offset(topLeft.x + shadowDx * 1.05f, topLeft.y + shadowDy * 1.05f),
+        size = Size(size.width + 0.8f * scale, size.height + 0.8f * scale),
+        cornerRadius = CornerRadius(4f * scale),
+    )
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.42f),
+        topLeft = Offset(topLeft.x + shadowDx * 0.55f, topLeft.y + shadowDy * 0.55f),
         size = size,
         cornerRadius = cr,
     )
 
-    // Base roof surface
+    // 2. 2.5D Extruded Facade Skirt (gives real top-down height/volume)
+    val skirtH = (2.6f * scale * elev).coerceAtMost(8f * scale)
     drawRoundRect(
-        color = baseColor,
+        color = Color(0xFF0F141C),
+        topLeft = Offset(topLeft.x + 1.0f * scale, topLeft.y + skirtH),
+        size = size,
+        cornerRadius = cr,
+    )
+    drawRoundRect(
+        color = baseColor.copy(alpha = 0.55f),
+        topLeft = Offset(topLeft.x + 0.5f * scale, topLeft.y + skirtH * 0.65f),
+        size = size,
+        cornerRadius = cr,
+    )
+
+    // 3. Base Roof Deck with subtle directional light gradient (NW lit -> SE shaded)
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.08f),
+                Color.Transparent,
+                Color.Black.copy(alpha = 0.16f),
+            ),
+            start = topLeft,
+            end = Offset(topLeft.x + size.width, topLeft.y + size.height),
+        ),
+        topLeft = topLeft,
+        size = size,
+        cornerRadius = cr,
+    )
+    drawRoundRect(
+        color = baseColor.copy(alpha = 0.92f),
         topLeft = topLeft,
         size = size,
         cornerRadius = cr,
     )
 
+    // 4. Material-specific roof architecture
     when (style) {
         RoofStyle.TAR_MEMBRANE -> {
-            // Subtle darker gravel-ballast inset + membrane roll seams
-            val inset = 2.6f * scale
+            val inset = 2.8f * scale
+            val innerW = (size.width - inset * 2f).coerceAtLeast(1f)
+            val innerH = (size.height - inset * 2f).coerceAtLeast(1f)
+            // Recessed gravel-ballast deck
             drawRoundRect(
-                color = Color.Black.copy(alpha = 0.18f),
+                color = Color.Black.copy(alpha = 0.22f),
                 topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
-                size = Size((size.width - inset * 2f).coerceAtLeast(1f), (size.height - inset * 2f).coerceAtLeast(1f)),
+                size = Size(innerW, innerH),
                 cornerRadius = CornerRadius(2f * scale),
             )
+            // Parapet inner-wall AO (top & left edges)
+            drawLine(
+                color = Color.Black.copy(alpha = 0.32f),
+                start = Offset(topLeft.x + inset, topLeft.y + inset),
+                end = Offset(topLeft.x + inset + innerW, topLeft.y + inset),
+                strokeWidth = 1.4f * scale,
+            )
+            drawLine(
+                color = Color.Black.copy(alpha = 0.26f),
+                start = Offset(topLeft.x + inset, topLeft.y + inset),
+                end = Offset(topLeft.x + inset, topLeft.y + inset + innerH),
+                strokeWidth = 1.4f * scale,
+            )
+            // Waterproofing membrane roll seams
             val cols = 4
             for (c in 1 until cols) {
                 val sx = topLeft.x + size.width * (c / cols.toFloat())
@@ -136,100 +201,206 @@ fun DrawScope.drawTexturedBuildingRoof(
                     strokeWidth = 0.9f * scale,
                 )
             }
+            // Roof access hatch + exhaust vent pipes
+            if (size.width > 20f * scale && size.height > 16f * scale) {
+                drawRoundRect(
+                    color = Color(0xFF64748B),
+                    topLeft = Offset(topLeft.x + size.width * 0.16f, topLeft.y + size.height * 0.22f),
+                    size = Size(4.2f * scale, 3.6f * scale),
+                    cornerRadius = CornerRadius(0.8f * scale),
+                )
+                drawCircle(
+                    color = Color(0xFF94A3B8).copy(alpha = 0.7f),
+                    radius = 1.3f * scale,
+                    center = Offset(topLeft.x + size.width * 0.28f, topLeft.y + size.height * 0.72f),
+                )
+            }
         }
 
         RoofStyle.CORRUGATED_STEEL -> {
-            val ribs = ((size.width / (5.5f * scale)).toInt()).coerceIn(4, 18)
+            val ribs = ((size.width / (4.8f * scale)).toInt()).coerceIn(5, 22)
             for (r in 1 until ribs) {
                 val rx = topLeft.x + size.width * (r / ribs.toFloat())
                 drawLine(
-                    color = if (r % 2 == 0) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f),
+                    color = if (r % 2 == 0) Color.Black.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.09f),
                     start = Offset(rx, topLeft.y + 2f * scale),
                     end = Offset(rx, topLeft.y + size.height - 2f * scale),
-                    strokeWidth = 1.1f * scale,
+                    strokeWidth = 1.0f * scale,
                 )
+            }
+            // Central ridge cap + translucent skylights on larger warehouses
+            if (size.height > 16f * scale) {
+                val midY = topLeft.y + size.height * 0.5f
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(topLeft.x + 2f * scale, midY),
+                    end = Offset(topLeft.x + size.width - 2f * scale, midY),
+                    strokeWidth = 1.3f * scale,
+                )
+                if (size.width > 26f * scale) {
+                    val skyW = size.width * 0.14f
+                    val skyH = size.height * 0.18f
+                    listOf(0.22f, 0.52f).forEach { fx ->
+                        drawRoundRect(
+                            color = Color(0xFF38BDF8).copy(alpha = 0.24f),
+                            topLeft = Offset(topLeft.x + size.width * fx, topLeft.y + size.height * 0.20f),
+                            size = Size(skyW, skyH),
+                            cornerRadius = CornerRadius(1f * scale),
+                        )
+                    }
+                }
             }
         }
 
         RoofStyle.PITCHED_SLATE -> {
             val isWide = size.width >= size.height
             if (isWide) {
-                // Upper lit slope, lower shaded slope + ridge beam
                 drawRect(
-                    color = Color.White.copy(alpha = 0.07f),
+                    color = Color.White.copy(alpha = 0.09f),
                     topLeft = topLeft,
                     size = Size(size.width, size.height * 0.5f),
                 )
                 drawRect(
-                    color = Color.Black.copy(alpha = 0.18f),
+                    color = Color.Black.copy(alpha = 0.22f),
                     topLeft = Offset(topLeft.x, topLeft.y + size.height * 0.5f),
                     size = Size(size.width, size.height * 0.5f),
                 )
+                // Shingle courses
+                val courses = 3
+                for (c in 1..courses) {
+                    val yTop = topLeft.y + (size.height * 0.5f) * (c / (courses + 1f))
+                    val yBot = topLeft.y + size.height * 0.5f + (size.height * 0.5f) * (c / (courses + 1f))
+                    drawLine(Color.Black.copy(alpha = 0.12f), Offset(topLeft.x + 2f * scale, yTop), Offset(topLeft.x + size.width - 2f * scale, yTop), 0.7f * scale)
+                    drawLine(Color.Black.copy(alpha = 0.16f), Offset(topLeft.x + 2f * scale, yBot), Offset(topLeft.x + size.width - 2f * scale, yBot), 0.7f * scale)
+                }
+                // Ridge beam
                 drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
-                    start = Offset(topLeft.x + 2f * scale, topLeft.y + size.height * 0.5f),
-                    end = Offset(topLeft.x + size.width - 2f * scale, topLeft.y + size.height * 0.5f),
-                    strokeWidth = 1.6f * scale,
+                    color = Color(0xFFE2E8F0).copy(alpha = 0.34f),
+                    start = Offset(topLeft.x + 3f * scale, topLeft.y + size.height * 0.5f),
+                    end = Offset(topLeft.x + size.width - 3f * scale, topLeft.y + size.height * 0.5f),
+                    strokeWidth = 1.8f * scale,
                 )
             } else {
                 drawRect(
-                    color = Color.White.copy(alpha = 0.07f),
+                    color = Color.White.copy(alpha = 0.09f),
                     topLeft = topLeft,
                     size = Size(size.width * 0.5f, size.height),
                 )
                 drawRect(
-                    color = Color.Black.copy(alpha = 0.18f),
+                    color = Color.Black.copy(alpha = 0.22f),
                     topLeft = Offset(topLeft.x + size.width * 0.5f, topLeft.y),
                     size = Size(size.width * 0.5f, size.height),
                 )
                 drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
-                    start = Offset(topLeft.x + size.width * 0.5f, topLeft.y + 2f * scale),
-                    end = Offset(topLeft.x + size.width * 0.5f, topLeft.y + size.height - 2f * scale),
-                    strokeWidth = 1.6f * scale,
+                    color = Color(0xFFE2E8F0).copy(alpha = 0.34f),
+                    start = Offset(topLeft.x + size.width * 0.5f, topLeft.y + 3f * scale),
+                    end = Offset(topLeft.x + size.width * 0.5f, topLeft.y + size.height - 3f * scale),
+                    strokeWidth = 1.8f * scale,
                 )
             }
         }
 
         RoofStyle.GLASS_ATRIUM -> {
-            val inset = 4f * scale
+            val inset = 3.6f * scale
             val glassRectSize = Size((size.width - inset * 2f).coerceAtLeast(1f), (size.height - inset * 2f).coerceAtLeast(1f))
+            val glassTopLeft = Offset(topLeft.x + inset, topLeft.y + inset)
+            // Specular skylight gradient
             drawRoundRect(
-                color = (accentTrim ?: ElectricCyan).copy(alpha = 0.22f),
-                topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        (accentTrim ?: ElectricCyan).copy(alpha = 0.36f),
+                        Color(0xFF0F172A).copy(alpha = 0.85f),
+                        (accentTrim ?: ElectricCyan).copy(alpha = 0.18f),
+                    ),
+                    start = glassTopLeft,
+                    end = Offset(glassTopLeft.x + glassRectSize.width, glassTopLeft.y + glassRectSize.height),
+                ),
+                topLeft = glassTopLeft,
                 size = glassRectSize,
                 cornerRadius = CornerRadius(2.5f * scale),
             )
-            // Glass mullion grid
+            // Diagonal moonlight reflection sheen
+            drawLine(
+                color = Color.White.copy(alpha = 0.18f),
+                start = Offset(glassTopLeft.x + glassRectSize.width * 0.15f, glassTopLeft.y + glassRectSize.height * 0.85f),
+                end = Offset(glassTopLeft.x + glassRectSize.width * 0.85f, glassTopLeft.y + glassRectSize.height * 0.15f),
+                strokeWidth = 3.2f * scale,
+            )
+            // Structural mullion grid
             for (i in 1..3) {
-                val gx = topLeft.x + inset + glassRectSize.width * (i * 0.25f)
-                drawLine(Color.White.copy(alpha = 0.14f), Offset(gx, topLeft.y + inset), Offset(gx, topLeft.y + inset + glassRectSize.height), 0.9f * scale)
+                val gx = glassTopLeft.x + glassRectSize.width * (i * 0.25f)
+                drawLine(Color.White.copy(alpha = 0.16f), Offset(gx, glassTopLeft.y), Offset(gx, glassTopLeft.y + glassRectSize.height), 0.9f * scale)
             }
             for (j in 1..2) {
-                val gy = topLeft.y + inset + glassRectSize.height * (j * 0.33f)
-                drawLine(Color.White.copy(alpha = 0.14f), Offset(topLeft.x + inset, gy), Offset(topLeft.x + inset + glassRectSize.width, gy), 0.9f * scale)
+                val gy = glassTopLeft.y + glassRectSize.height * (j * 0.33f)
+                drawLine(Color.White.copy(alpha = 0.16f), Offset(glassTopLeft.x, gy), Offset(glassTopLeft.x + glassRectSize.width, gy), 0.9f * scale)
             }
         }
 
         RoofStyle.CONCRETE_TERRACE -> {
             val inset = 3f * scale
+            val innerSize = Size((size.width - inset * 2f).coerceAtLeast(1f), (size.height - inset * 2f).coerceAtLeast(1f))
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.08f),
+                color = Color.White.copy(alpha = 0.10f),
                 topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
-                size = Size((size.width - inset * 2f).coerceAtLeast(1f), (size.height - inset * 2f).coerceAtLeast(1f)),
+                size = innerSize,
                 cornerRadius = CornerRadius(2f * scale),
                 style = Stroke(1.2f * scale),
             )
+            // Stepped mechanical penthouse core on larger concrete roofs
+            if (size.width > 24f * scale && size.height > 18f * scale) {
+                val phW = size.width * 0.34f
+                val phH = size.height * 0.34f
+                val phPos = Offset(topLeft.x + size.width * 0.18f, topLeft.y + size.height * 0.22f)
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.35f),
+                    topLeft = Offset(phPos.x + 1.8f * scale, phPos.y + 2.2f * scale),
+                    size = Size(phW, phH),
+                    cornerRadius = CornerRadius(1.5f * scale),
+                )
+                drawRoundRect(
+                    color = Color(0xFF64748B),
+                    topLeft = phPos,
+                    size = Size(phW, phH),
+                    cornerRadius = CornerRadius(1.5f * scale),
+                )
+            }
         }
     }
 
-    // Raised parapet coping border
+    // Optional rooftop solar panel array
+    if (hasSolarPanels && size.width > 24f * scale && size.height > 16f * scale) {
+        val panelW = size.width * 0.30f
+        val panelH = size.height * 0.22f
+        val panelPos = Offset(topLeft.x + size.width * 0.14f, topLeft.y + size.height * 0.62f)
+        drawRoundRect(
+            color = Color(0xFF0F294A),
+            topLeft = panelPos,
+            size = Size(panelW, panelH),
+            cornerRadius = CornerRadius(1.2f * scale),
+        )
+        drawRoundRect(
+            color = Color(0xFF38BDF8).copy(alpha = 0.45f),
+            topLeft = panelPos,
+            size = Size(panelW, panelH),
+            cornerRadius = CornerRadius(1.2f * scale),
+            style = Stroke(0.8f * scale),
+        )
+    }
+
+    // 5. Raised parapet coping border + NW sunward rim highlight
     drawRoundRect(
-        color = (accentTrim ?: Color(0xFF94A3B8)).copy(alpha = if (accentTrim != null) 0.45f else 0.28f),
+        color = (accentTrim ?: Color(0xFF94A3B8)).copy(alpha = if (accentTrim != null) 0.52f else 0.32f),
         topLeft = topLeft,
         size = size,
         cornerRadius = cr,
         style = Stroke(width = 1.4f * scale),
+    )
+    drawLine(
+        color = Color.White.copy(alpha = 0.22f),
+        start = Offset(topLeft.x + 2f * scale, topLeft.y + 0.8f * scale),
+        end = Offset(topLeft.x + size.width - 2f * scale, topLeft.y + 0.8f * scale),
+        strokeWidth = 0.9f * scale,
     )
 
     if (addHvac && size.width > 18f * scale && size.height > 14f * scale) {

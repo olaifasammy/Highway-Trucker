@@ -170,31 +170,32 @@ private fun TrailerCatalogView(
     onOpenListing: (String) -> Unit,
     onExit: () -> Unit,
 ) {
-    val vanReeferCount = uiState.listings.count {
+    val brandNewListings = uiState.listings.filter { it.condition == ListingCondition.BRAND_NEW }
+    val vanReeferCount = brandNewListings.count {
         it.bodyType == TrailerBodyType.DRY_VAN || it.bodyType == TrailerBodyType.REEFER
     }
-    val curtainsiderCount = uiState.listings.count { it.bodyType == TrailerBodyType.CURTAINSIDER }
-    val flatbedLowboyCount = uiState.listings.count {
+    val curtainsiderCount = brandNewListings.count { it.bodyType == TrailerBodyType.CURTAINSIDER }
+    val flatbedLowboyCount = brandNewListings.count {
         it.bodyType == TrailerBodyType.FLATBED || it.bodyType == TrailerBodyType.LOWBOY
     }
-    val tankerCount = uiState.listings.count { it.bodyType == TrailerBodyType.FUEL_TANKER }
-    val containerCount = uiState.listings.count { it.bodyType == TrailerBodyType.CONTAINER_CHASSIS }
+    val tankerCount = brandNewListings.count { it.bodyType == TrailerBodyType.FUEL_TANKER }
+    val containerCount = brandNewListings.count { it.bodyType == TrailerBodyType.CONTAINER_CHASSIS }
 
     val visibleListings = when (uiState.activeFilter) {
-        TrailerMarketFilter.ALL -> uiState.listings
-        TrailerMarketFilter.VAN_AND_REEFER -> uiState.listings.filter {
+        TrailerMarketFilter.ALL -> brandNewListings
+        TrailerMarketFilter.VAN_AND_REEFER -> brandNewListings.filter {
             it.bodyType == TrailerBodyType.DRY_VAN || it.bodyType == TrailerBodyType.REEFER
         }
-        TrailerMarketFilter.CURTAINSIDER -> uiState.listings.filter {
+        TrailerMarketFilter.CURTAINSIDER -> brandNewListings.filter {
             it.bodyType == TrailerBodyType.CURTAINSIDER
         }
-        TrailerMarketFilter.FLATBED_AND_LOWBOY -> uiState.listings.filter {
+        TrailerMarketFilter.FLATBED_AND_LOWBOY -> brandNewListings.filter {
             it.bodyType == TrailerBodyType.FLATBED || it.bodyType == TrailerBodyType.LOWBOY
         }
-        TrailerMarketFilter.TANKER_HAZMAT -> uiState.listings.filter {
+        TrailerMarketFilter.TANKER_HAZMAT -> brandNewListings.filter {
             it.bodyType == TrailerBodyType.FUEL_TANKER
         }
-        TrailerMarketFilter.CONTAINER_PORT -> uiState.listings.filter {
+        TrailerMarketFilter.CONTAINER_PORT -> brandNewListings.filter {
             it.bodyType == TrailerBodyType.CONTAINER_CHASSIS
         }
     }
@@ -236,7 +237,7 @@ private fun TrailerCatalogView(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "${uiState.listings.size} Semi-Trailers · ${uiState.ownedTrailerCount} in Storage",
+                    text = "${brandNewListings.size} Factory-New Trailers · ${uiState.ownedTrailerCount} in Storage",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                     color = TextSecondary,
                     maxLines = 1,
@@ -283,7 +284,7 @@ private fun TrailerCatalogView(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterPillChip(
-                label = "All (${uiState.listings.size})",
+                label = "All (${brandNewListings.size})",
                 selected = uiState.activeFilter == TrailerMarketFilter.ALL,
                 tag = "trailer_filter_all",
                 onClick = { onSelectFilter(TrailerMarketFilter.ALL) },

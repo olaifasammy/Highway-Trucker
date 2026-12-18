@@ -1,5 +1,6 @@
 package com.example.ui.garage
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,18 +27,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Garage
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,11 +74,14 @@ import com.example.ui.theme.TextSecondary
 import java.text.NumberFormat
 import java.util.Locale
 
+private const val GARAGE_PAGE_SIZE = 15
+
 @Composable
 internal fun GarageFleetListView(
     uiState: GarageUiState,
     onSelectFilter: (GarageTruckFilter) -> Unit,
     onOpenTruck: (String) -> Unit,
+    onOpenTruckWorkshop: (String) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -77,6 +92,13 @@ internal fun GarageFleetListView(
     }
     val coupledCount = uiState.trucks.count { it.attachedTrailerId != null }
     val soloCount = uiState.trucks.size - coupledCount
+
+    val totalPages = ((visibleTrucks.size + GARAGE_PAGE_SIZE - 1) / GARAGE_PAGE_SIZE).coerceAtLeast(1)
+    var currentPage by remember(uiState.garageFilter, visibleTrucks.size) { mutableIntStateOf(0) }
+    val safePage = currentPage.coerceIn(0, totalPages - 1)
+    val pageStart = safePage * GARAGE_PAGE_SIZE
+    val pagedTrucks = visibleTrucks.drop(pageStart).take(GARAGE_PAGE_SIZE)
+    var toggledTruckId by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -159,8 +181,8 @@ internal fun GarageFleetListView(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("garage_assets_list"),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(key = "section_tractors") {
                 AssetSectionHeader(
@@ -200,14 +222,29 @@ internal fun GarageFleetListView(
                 }
             } else {
                 items(
-                    items = visibleTrucks,
+                    items = pagedTrucks,
                     key = { "truck_${it.id}" },
                 ) { truck ->
                     OwnedTruckListRow(
                         truck = truck,
                         attachedTrailer = uiState.trailerForTruck(truck),
                         assignedDriver = uiState.driverForTruck(truck),
-                        onClick = { onOpenTruck(truck.id) },
+                        isToggled = toggledTruckId == truck.id,
+                        onToggle = {
+                            toggledTruckId = if (toggledTruckId == truck.id) null else truck.id
+                        },
+                        onOpenDetails = { onOpenTruck(truck.id) },
+                        onOpenWorkshop = { onOpenTruckWorkshop(truck.id) },
+                    )
+                }
+
+                item(key = "garage_pagination_bar") {
+                    GaragePaginationBar(
+                        currentPage = safePage,
+                        totalPages = totalPages,
+                        totalItems = visibleTrucks.size,
+                        onPrevPage = { currentPage = (safePage - 1).coerceAtLeast(0) },
+                        onNextPage = { currentPage = (safePage + 1).coerceAtMost(totalPages - 1) },
                     )
                 }
             }
@@ -287,168 +324,316 @@ private fun FleetListHeaderRow(
 }
 
 @Composable
-private fun OwnedTruckListRow(
-    truck: GarageTruck,
-    attachedTrailer: GarageTrailer?,
-    assignedDriver: FleetDriver?,
-    onClick: () -> Unit,
+private fun GaragePaginationBar(
+    currentPage: Int,
+    totalPages: Int,
+    totalItems: Int,
+    onPrevPage: () -> Unit,
+    onNextPage: () -> Unit,
 ) {
-    val condColor = conditionColor(truck.overallCondition)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag("garage_truck_${truck.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF12161E),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (attachedTrailer != null) attachedTrailer.accentColor.copy(alpha = 0.45f) else PillBorder,
-        ),
+            .padding(top = 4.dp)
+            .testTag("garage_pagination_bar"),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF101622),
+        border = BorderStroke(1.dp, PillBorder),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Thumbnail bay: renders solo truck OR full coupled truck+trailer when hitched!
-            BoxWithConstraints(
-                modifier = Modifier
-                    .width(if (attachedTrailer != null) 126.dp else 96.dp)
-                    .height(56.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF18202D), Color(0xFF0E131B)),
-                        ),
-                    )
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+            OutlinedButton(
+                onClick = onPrevPage,
+                enabled = currentPage > 0,
+                border = BorderStroke(1.dp, PillBorder),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.testTag("garage_page_prev"),
             ) {
-                if (attachedTrailer != null) {
-                    val bayW = maxWidth
-                    val truckH = minOf(38.dp, bayW / 5.15f)
-                    val truckW = truckH * truck.aspectRatio
-                    val trailerH = truckH * attachedTrailer.heightToTruckRatio
-                    val trailerW = trailerH * attachedTrailer.aspectRatio
-                    val overlap = truckW * (truck.cabWallRatio + attachedTrailer.noseInsetRatio)
-                    val totalW = (trailerW - overlap) + truckW
-                    val rigStart = ((bayW - totalW) / 2f).coerceAtLeast(0.dp)
-                    val truckX = rigStart + (trailerW - overlap)
-
-                    Image(
-                        painter = painterResource(id = truck.drawableRes),
-                        contentDescription = truck.name,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = truck.livery.toColorFilter(),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = truckX)
-                            .size(width = truckW, height = truckH),
-                    )
-                    Image(
-                        painter = painterResource(id = attachedTrailer.drawableRes),
-                        contentDescription = attachedTrailer.name,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = attachedTrailer.livery.toColorFilter(),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = rigStart)
-                            .size(width = trailerW, height = trailerH)
-                            .testTag("garage_row_coupled_${truck.id}"),
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = truck.drawableRes),
-                        contentDescription = truck.name,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = truck.livery.toColorFilter(),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = "Previous page",
+                    tint = if (currentPage > 0) TextPrimary else TextKicker,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Prev",
+                    fontSize = 11.sp,
+                    color = if (currentPage > 0) TextPrimary else TextKicker,
+                )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "Page ${currentPage + 1} / $totalPages ($totalItems)",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = TextSecondary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("garage_page_indicator"),
+            )
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            OutlinedButton(
+                onClick = onNextPage,
+                enabled = currentPage < totalPages - 1,
+                border = BorderStroke(1.dp, PillBorder),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.testTag("garage_page_next"),
+            ) {
+                Text(
+                    text = "Next",
+                    fontSize = 11.sp,
+                    color = if (currentPage < totalPages - 1) TextPrimary else TextKicker,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Next page",
+                    tint = if (currentPage < totalPages - 1) TextPrimary else TextKicker,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnedTruckListRow(
+    truck: GarageTruck,
+    attachedTrailer: GarageTrailer?,
+    assignedDriver: FleetDriver?,
+    isToggled: Boolean,
+    onToggle: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onOpenWorkshop: () -> Unit,
+) {
+    val condColor = conditionColor(truck.overallCondition)
+    val driverShortName = assignedDriver?.name?.substringBefore(" ")
+        ?: stringResource(id = R.string.garage_unassigned_driver)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggle)
+            .testTag("garage_truck_${truck.id}"),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF12161E),
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                isToggled -> ElectricCyan.copy(alpha = 0.65f)
+                attachedTrailer != null -> attachedTrailer.accentColor.copy(alpha = 0.45f)
+                else -> PillBorder
+            },
+        ),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Very small thumbnail bay: solo truck OR full coupled truck+trailer when hitched
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .width(if (attachedTrailer != null) 70.dp else 46.dp)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF18202D), Color(0xFF0E131B)),
+                            ),
+                        )
+                        .padding(horizontal = 3.dp, vertical = 3.dp),
                 ) {
-                    UnitCodeChip(code = truck.unitCode, accent = truck.accentColor)
-                    Text(
-                        text = truck.name,
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (attachedTrailer != null) {
+                        val bayW = maxWidth
+                        val truckH = minOf(22.dp, bayW / 5.15f)
+                        val truckW = truckH * truck.aspectRatio
+                        val trailerH = truckH * attachedTrailer.heightToTruckRatio
+                        val trailerW = trailerH * attachedTrailer.aspectRatio
+                        val overlap = truckW * (truck.cabWallRatio + attachedTrailer.noseInsetRatio)
+                        val totalW = (trailerW - overlap) + truckW
+                        val rigStart = ((bayW - totalW) / 2f).coerceAtLeast(0.dp)
+                        val truckX = rigStart + (trailerW - overlap)
+
+                        Image(
+                            painter = painterResource(id = truck.drawableRes),
+                            contentDescription = truck.name,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = truck.livery.toColorFilter(),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = truckX)
+                                .size(width = truckW, height = truckH),
+                        )
+                        Image(
+                            painter = painterResource(id = attachedTrailer.drawableRes),
+                            contentDescription = attachedTrailer.name,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = attachedTrailer.livery.toColorFilter(),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = rigStart)
+                                .size(width = trailerW, height = trailerH)
+                                .testTag("garage_row_coupled_${truck.id}"),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = truck.drawableRes),
+                            contentDescription = truck.name,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = truck.livery.toColorFilter(),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                Text(
-                    text = "${truck.chassisClass} · ${truck.dispatchPolicy.label}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        UnitCodeChip(code = truck.unitCode, accent = truck.accentColor)
+                        Text(
+                            text = truck.name,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp),
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val hitchLabel = if (attachedTrailer != null) {
+                            attachedTrailer.unitCode
+                        } else {
+                            "Solo"
+                        }
+                        MicroStatusPill(
+                            text = hitchLabel,
+                            accent = attachedTrailer?.accentColor ?: TextSecondary,
+                            icon = if (attachedTrailer != null) Icons.Rounded.Link else null,
+                        )
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = if (assignedDriver != null) ElectricCyan else TextKicker,
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = driverShortName,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (assignedDriver != null) TextPrimary else TextKicker,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Text(
+                            text = "${truck.overallCondition}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = condColor,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Icon(
+                    imageVector = if (isToggled) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(id = R.string.cd_open_asset_settings),
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp),
                 )
+            }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
+            // Toggled action strip: reveals smaller Workshop icon + Manage button
+            AnimatedVisibility(visible = isToggled) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0E131B))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val hitchLabel = if (attachedTrailer != null) {
-                        "${attachedTrailer.unitCode} · ${attachedTrailer.name}"
-                    } else {
-                        stringResource(id = R.string.garage_solo_badge)
-                    }
-                    MicroStatusPill(
-                        text = hitchLabel,
-                        accent = attachedTrailer?.accentColor ?: TextSecondary,
-                        icon = if (attachedTrailer != null) Icons.Rounded.Link else null,
-                    )
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = if (assignedDriver != null) ElectricCyan else TextKicker,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text(
-                            text = assignedDriver?.name?.substringBefore(" ")
-                                ?: stringResource(id = R.string.garage_unassigned_driver),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = if (assignedDriver != null) TextPrimary else TextKicker,
-                            maxLines = 1,
-                        )
-                    }
-
                     Text(
-                        text = "${truck.overallCondition}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = condColor,
-                        fontWeight = FontWeight.SemiBold,
+                        text = "${truck.chassisClass} · ${truck.dispatchPolicy.label}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+
+                    // Smaller Workshop icon button (shown only when toggled)
+                    Surface(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenWorkshop)
+                            .testTag("garage_truck_workshop_${truck.id}"),
+                        shape = CircleShape,
+                        color = HighwayGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.45f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Build,
+                                contentDescription = "Open ${truck.name} in Workshop",
+                                tint = HighwayGold,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenDetails)
+                            .testTag("garage_truck_open_${truck.id}"),
+                        shape = RoundedCornerShape(8.dp),
+                        color = ElectricCyan.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "Manage",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = ElectricCyan,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = stringResource(id = R.string.cd_open_asset_settings),
-                tint = TextSecondary,
-                modifier = Modifier.size(20.dp),
-            )
         }
     }
 }

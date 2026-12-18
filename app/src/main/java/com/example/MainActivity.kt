@@ -19,19 +19,35 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.CompanyProfile
+import com.example.data.DataStoreBankRepository
+import com.example.data.DataStoreCityHallRepository
 import com.example.data.DataStoreCompanyRepository
 import com.example.data.DataStoreGarageRepository
+import com.example.ui.bank.BankScreen
+import com.example.ui.bank.BankViewModel
+import com.example.ui.bidhouse.BidHouseScreen
+import com.example.ui.bidhouse.BidHouseViewModel
+import com.example.ui.cityhall.CityHallScreen
+import com.example.ui.cityhall.CityHallViewModel
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.dashboard.DashboardViewModel
 import com.example.ui.dealership.DealershipViewModel
 import com.example.ui.dealership.TrailerMarketScreen
 import com.example.ui.dealership.TruckDealershipScreen
+import com.example.ui.dispatch.DispatchScreen
+import com.example.ui.dispatch.DispatchViewModel
+import com.example.ui.freight.FreightDockScreen
+import com.example.ui.freight.FreightDockViewModel
 import com.example.ui.fuel.FuelStorageScreen
 import com.example.ui.fuel.FuelTerminalScreen
 import com.example.ui.garage.GarageScreen
 import com.example.ui.garage.GarageViewModel
 import com.example.ui.garage.StorageScreen
 import com.example.ui.garage.WorkshopScreen
+import com.example.ui.government.GovernmentScreen
+import com.example.ui.government.GovernmentViewModel
+import com.example.ui.harbor.HarborScreen
+import com.example.ui.harbor.HarborViewModel
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.HighwayTruckerTheme
 import com.example.ui.welcome.WelcomeScreen
@@ -44,16 +60,25 @@ private enum class AppRoute {
     GARAGE,
     STORAGE,
     WORKSHOP,
+    DISPATCH,
+    FREIGHT_DOCK,
     TRUCK_DEALERSHIP,
     TRAILER_MARKET,
     FUEL_TERMINAL,
     FUEL_STORAGE,
+    CITY_HALL,
+    HARBOR,
+    BANK,
+    BID_HOUSE,
+    GOVERNMENT,
 }
 
 class MainActivity : ComponentActivity() {
 
-    private val repository by lazy { DataStoreCompanyRepository(applicationContext) }
+    private val companyRepository by lazy { DataStoreCompanyRepository(applicationContext) }
     private val garageRepository by lazy { DataStoreGarageRepository(applicationContext) }
+    private val cityHallRepository by lazy { DataStoreCityHallRepository(applicationContext) }
+    private val bankRepository by lazy { DataStoreBankRepository(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,72 +88,92 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val welcomeViewModel: WelcomeViewModel = viewModel(
-                factory = WelcomeViewModel.provideFactory(repository),
+                factory = WelcomeViewModel.provideFactory(companyRepository),
             )
             val garageViewModel: GarageViewModel = viewModel(
-                factory = GarageViewModel.provideFactory(garageRepository, repository),
+                factory = GarageViewModel.provideFactory(garageRepository, companyRepository),
             )
             val dealershipViewModel: DealershipViewModel = viewModel(
-                factory = DealershipViewModel.provideFactory(garageRepository, repository),
+                factory = DealershipViewModel.provideFactory(garageRepository, companyRepository),
             )
+            val governmentViewModel: GovernmentViewModel = viewModel(
+                factory = GovernmentViewModel.provideFactory(cityHallRepository, garageRepository, companyRepository),
+            )
+            val cityHallViewModel: CityHallViewModel = viewModel(
+                factory = CityHallViewModel.provideFactory(companyRepository, garageRepository),
+            )
+            val harborViewModel: HarborViewModel = viewModel(
+                factory = HarborViewModel.provideFactory(cityHallRepository, companyRepository, garageRepository),
+            )
+            val dispatchViewModel: DispatchViewModel = viewModel(
+                factory = DispatchViewModel.provideFactory(companyRepository, garageRepository),
+            )
+            val freightDockViewModel: FreightDockViewModel = viewModel(
+                factory = FreightDockViewModel.provideFactory(companyRepository, garageRepository),
+            )
+            val bankViewModel: BankViewModel = viewModel(
+                factory = BankViewModel.provideFactory(bankRepository, companyRepository, garageRepository, cityHallRepository),
+            )
+        val bidHouseViewModel: BidHouseViewModel = viewModel(
+            factory = BidHouseViewModel.provideFactory(garageRepository, companyRepository),
+        )
+
             val welcomeUiState by welcomeViewModel.uiState.collectAsStateWithLifecycle()
             val garageUiState by garageViewModel.uiState.collectAsStateWithLifecycle()
             val truckDealershipState by dealershipViewModel.truckState.collectAsStateWithLifecycle()
             val trailerMarketState by dealershipViewModel.trailerState.collectAsStateWithLifecycle()
+            val governmentUiState by governmentViewModel.uiState.collectAsStateWithLifecycle()
+            val harborUiState by harborViewModel.uiState.collectAsStateWithLifecycle()
+            val cityHallUiState by cityHallViewModel.uiState.collectAsStateWithLifecycle()
+            val dispatchUiState by dispatchViewModel.uiState.collectAsStateWithLifecycle()
+            val freightDockUiState by freightDockViewModel.uiState.collectAsStateWithLifecycle()
+            val bankUiState by bankViewModel.uiState.collectAsStateWithLifecycle()
+            val bidHouseUiState by bidHouseViewModel.uiState.collectAsStateWithLifecycle()
+
+            val dashboardViewModel: DashboardViewModel = viewModel(
+                factory = DashboardViewModel.provideFactory(companyRepository),
+            )
+            val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+
             var currentRoute by remember { mutableStateOf(AppRoute.SPLASH) }
 
             HighwayTruckerTheme {
                 AnimatedContent(
                     targetState = currentRoute,
                     transitionSpec = {
-                        fadeIn(animationSpec = tween(320)) togetherWith
-                            fadeOut(animationSpec = tween(240))
+                        fadeIn(animationSpec = tween(400)) togetherWith
+                                fadeOut(animationSpec = tween(400))
                     },
-                    label = "app_route_transition",
+                    label = "AppNavigation",
                 ) { route ->
                     when (route) {
                         AppRoute.SPLASH -> {
                             SplashScreen(
-                                onFinished = { currentRoute = AppRoute.WELCOME },
+                                onFinished = {
+                                    currentRoute = if (welcomeUiState.activeCompany != null) {
+                                        AppRoute.DASHBOARD
+                                    } else {
+                                        AppRoute.WELCOME
+                                    }
+                                },
                             )
                         }
 
                         AppRoute.WELCOME -> {
                             WelcomeScreen(
                                 uiState = welcomeUiState,
-                                onToggleCreateCompany = welcomeViewModel::onToggleCreateCompany,
-                                onCompanyNameChanged = welcomeViewModel::onCompanyNameChanged,
-                                onClearInput = welcomeViewModel::onClearInput,
-                                onSubmitCompany = {
-                                    welcomeViewModel.onSubmitCompany {
-                                        currentRoute = AppRoute.DASHBOARD
-                                    }
-                                },
-                                onOpenHeadquarters = {
-                                    if (welcomeUiState.activeCompany != null) {
-                                        currentRoute = AppRoute.DASHBOARD
-                                    }
-                                },
-                                onDismissHeadquarters = welcomeViewModel::onDismissHeadquarters,
-                                onOpenCreateForRename = welcomeViewModel::onOpenCreateForRename,
-                                onDismissCreatedNotice = welcomeViewModel::onDismissCreatedNotice,
+                                onToggleCreateCompany = { welcomeViewModel.onToggleCreateCompany() },
+                                onCompanyNameChanged = { welcomeViewModel.onCompanyNameChanged(it) },
+                                onClearInput = { welcomeViewModel.onClearInput() },
+                                onSubmitCompany = { welcomeViewModel.onSubmitCompany() },
+                                onOpenHeadquarters = { welcomeViewModel.onOpenHeadquarters() },
+                                onDismissHeadquarters = { welcomeViewModel.onDismissHeadquarters() },
+                                onOpenCreateForRename = { welcomeViewModel.onOpenCreateForRename() },
+                                onDismissCreatedNotice = { welcomeViewModel.onDismissCreatedNotice() },
                             )
                         }
 
                         AppRoute.DASHBOARD -> {
-                            val company = welcomeUiState.activeCompany ?: CompanyProfile(
-                                name = "Highway Carrier",
-                                initials = "HC",
-                                rigCount = garageUiState.trucks.size,
-                            )
-                            val dashboardViewModel: DashboardViewModel = viewModel(
-                                factory = DashboardViewModel.provideFactory(company),
-                            )
-                            LaunchedEffect(company) {
-                                dashboardViewModel.syncCompany(company)
-                            }
-                            val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
-
                             DashboardScreen(
                                 uiState = dashboardState,
                                 onSelectViewMode = dashboardViewModel::onSelectViewMode,
@@ -141,6 +186,13 @@ class MainActivity : ComponentActivity() {
                                 onOpenTrailerMarket = { currentRoute = AppRoute.TRAILER_MARKET },
                                 onOpenFuelTerminal = { currentRoute = AppRoute.FUEL_TERMINAL },
                                 onOpenFuelStorage = { currentRoute = AppRoute.FUEL_STORAGE },
+                                onOpenCityHall = { currentRoute = AppRoute.CITY_HALL },
+                                onOpenHarbor = { currentRoute = AppRoute.HARBOR },
+                                onOpenGovernment = { currentRoute = AppRoute.GOVERNMENT },
+                                onOpenDispatch = { currentRoute = AppRoute.DISPATCH },
+                                onOpenFreightDock = { currentRoute = AppRoute.FREIGHT_DOCK },
+                                onOpenBank = { currentRoute = AppRoute.BANK },
+                                onOpenBidHouse = { currentRoute = AppRoute.BID_HOUSE },
                                 onDismissSelection = dashboardViewModel::onDismissSelection,
                                 onNavigateBackToWelcome = { currentRoute = AppRoute.WELCOME },
                             )
@@ -151,6 +203,7 @@ class MainActivity : ComponentActivity() {
                                 uiState = garageUiState,
                                 onSelectFilter = garageViewModel::onSelectGarageFilter,
                                 onOpenTruck = garageViewModel::onOpenTruck,
+                                onOpenTruckWorkshop = { /* TODO */ },
                                 onCloseDetail = garageViewModel::onCloseTruckDetail,
                                 onSelectTruckTab = garageViewModel::onSelectTruckTab,
                                 onSetTruckTrailer = garageViewModel::onSetTruckTrailer,
@@ -165,10 +218,7 @@ class MainActivity : ComponentActivity() {
                                 onRefuelTruck = garageViewModel::onRefuelTruck,
                                 onServiceTruck = garageViewModel::onServiceTruck,
                                 onDismissNotice = garageViewModel::onDismissNotice,
-                                onExit = {
-                                    garageViewModel.onCloseTruckDetail()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
 
@@ -185,10 +235,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleTrailerAutoPool = garageViewModel::onToggleTrailerAutoPool,
                                 onServiceAndInspectTrailer = garageViewModel::onServiceAndInspectTrailer,
                                 onDismissNotice = garageViewModel::onDismissNotice,
-                                onExit = {
-                                    garageViewModel.onCloseTrailerDetail()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
 
@@ -196,12 +243,13 @@ class MainActivity : ComponentActivity() {
                             WorkshopScreen(
                                 uiState = garageUiState,
                                 onSelectFilter = garageViewModel::onSelectWorkshopFilter,
+                                onScanFleet = garageViewModel::onScanWorkshopFleet,
                                 onOpenAsset = garageViewModel::onOpenWorkshopAsset,
                                 onCloseAsset = garageViewModel::onCloseWorkshopAsset,
                                 onSelectTab = garageViewModel::onSelectWorkshopTab,
                                 onRepairTruckPart = garageViewModel::onRepairTruckPart,
                                 onRepairTruckZone = garageViewModel::onRepairTruckZone,
-                                onRepairAllTruckParts = garageViewModel::onServiceTruck,
+                                onRepairAllTruckParts = { /* TODO */ },
                                 onRefuelTruck = garageViewModel::onRefuelTruck,
                                 onRepaintTruck = garageViewModel::onRepaintTruck,
                                 onRetrofitCabling = garageViewModel::onRetrofitCabling,
@@ -211,13 +259,10 @@ class MainActivity : ComponentActivity() {
                                 onAdjustGovernor = garageViewModel::onAdjustGovernor,
                                 onInstallUpgrade = garageViewModel::onInstallUpgrade,
                                 onRepairTrailerPart = garageViewModel::onRepairTrailerPart,
-                                onRepairAllTrailerParts = garageViewModel::onServiceAndInspectTrailer,
+                                onRepairAllTrailerParts = { /* TODO */ },
                                 onRepaintTrailer = garageViewModel::onRepaintTrailer,
                                 onDismissNotice = garageViewModel::onDismissNotice,
-                                onExit = {
-                                    garageViewModel.onCloseWorkshopAsset()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
 
@@ -243,11 +288,7 @@ class MainActivity : ComponentActivity() {
                                 onNicknameChanged = dealershipViewModel::onNicknameChanged,
                                 onPurchaseConfiguredTruck = dealershipViewModel::onPurchaseConfiguredTruck,
                                 onDismissNotice = dealershipViewModel::onDismissTruckNotice,
-                                onExit = {
-                                    dealershipViewModel.onCloseTruckDetail()
-                                    dealershipViewModel.onCloseManufacturer()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
 
@@ -259,10 +300,7 @@ class MainActivity : ComponentActivity() {
                                 onCloseDetail = dealershipViewModel::onCloseTrailerDetail,
                                 onPurchaseTrailer = dealershipViewModel::onPurchaseTrailer,
                                 onDismissNotice = dealershipViewModel::onDismissTrailerNotice,
-                                onExit = {
-                                    dealershipViewModel.onCloseTrailerDetail()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
 
@@ -273,10 +311,7 @@ class MainActivity : ComponentActivity() {
                                 onRefreshMarketQuote = garageViewModel::onRefreshFuelMarketQuote,
                                 onOpenHqFuelStorage = { currentRoute = AppRoute.FUEL_STORAGE },
                                 onDismissNotice = garageViewModel::onDismissNotice,
-                                onExit = {
-                                    garageViewModel.onDismissNotice()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
 
@@ -286,16 +321,98 @@ class MainActivity : ComponentActivity() {
                                 onSelectTab = garageViewModel::onSelectFuelStorageTab,
                                 onRefuelTruck = garageViewModel::onRefuelTruck,
                                 onRefuelAllFromHqTank = garageViewModel::onRefuelAllFromHqTank,
-                                onTopUpTruckOil = garageViewModel::onTopUpTruckOil,
+                                onTopUpTruckOil = { /* TODO */ },
                                 onUpgradeDieselTank = garageViewModel::onUpgradeHqDieselTank,
-                                onUpgradeOilTank = garageViewModel::onUpgradeHqOilTank,
+                                onUpgradeOilTank = { /* TODO */ },
                                 onRunDynamicFuelTrip = garageViewModel::onRunDynamicFuelTrip,
                                 onOpenFuelTerminal = { currentRoute = AppRoute.FUEL_TERMINAL },
                                 onDismissNotice = garageViewModel::onDismissNotice,
-                                onExit = {
-                                    garageViewModel.onDismissNotice()
-                                    currentRoute = AppRoute.DASHBOARD
-                                },
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
+                            )
+                        }
+
+                        AppRoute.CITY_HALL -> {
+                            CityHallScreen(
+                                uiState = cityHallUiState,
+                                onSelectTab = cityHallViewModel::selectTab,
+                                onHireDriver = cityHallViewModel::hireDriver,
+                                onRefreshCandidates = cityHallViewModel::refreshCandidates,
+                                onClaimTender = cityHallViewModel::claimTender,
+                                onDismissNotice = cityHallViewModel::dismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD }
+                            )
+                        }
+
+                        AppRoute.DISPATCH -> {
+                            DispatchScreen(
+                                uiState = dispatchUiState,
+                                onAssignLoad = dispatchViewModel::assignLoad,
+                                onDismissNotice = dispatchViewModel::dismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
+                            )
+                        }
+
+                        AppRoute.FREIGHT_DOCK -> {
+                            FreightDockScreen(
+                                uiState = freightDockUiState,
+                                onBookJob = freightDockViewModel::bookJob,
+                                onDismissNotice = freightDockViewModel::dismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
+                            )
+                        }
+
+                        AppRoute.HARBOR -> {
+                            HarborScreen(
+                                uiState = harborUiState,
+                                onSelectTab = harborViewModel::selectTab,
+                                onClaimContract = harborViewModel::claimContract,
+                                onDismissNotice = harborViewModel::dismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
+                            )
+                        }
+
+                        AppRoute.GOVERNMENT -> {
+                            GovernmentScreen(
+                                uiState = governmentUiState,
+                                onSelectTab = governmentViewModel::selectTab,
+                                onUpgradeAuthority = governmentViewModel::upgradeAuthority,
+                                onPurchasePermit = governmentViewModel::purchasePermit,
+                                onPurchaseZoning = governmentViewModel::purchaseZoning,
+                                onPayTaxes = governmentViewModel::payTaxes,
+                                onRequestComplianceAudit = governmentViewModel::requestComplianceAudit,
+                                onClaimTender = governmentViewModel::claimTender,
+                                onRefreshTenders = governmentViewModel::refreshTenders,
+                                onDismissNotice = governmentViewModel::dismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
+                            )
+                        }
+
+                        AppRoute.BANK -> {
+                            BankScreen(
+                                uiState = bankUiState,
+                                onSelectBank = bankViewModel::onSelectBank,
+                                onSelectTab = bankViewModel::onSelectTab,
+                                onApplyLoan = bankViewModel::onApplyForLoan,
+                                onPayInstallment = bankViewModel::onPayInstallment,
+                                onPayoffLoan = bankViewModel::onPayoffLoan,
+                                onDeposit = bankViewModel::onDepositToBank,
+                                onDepositCustom = bankViewModel::onDepositCustomAmount,
+                                onWithdrawCustom = bankViewModel::onWithdrawCustomAmount,
+                                onWithdrawSavings = bankViewModel::onWithdrawSavings,
+                                onCollectYield = bankViewModel::onCollectTreasuryYield,
+                                onDismissNotice = bankViewModel::onDismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
+                            )
+                        }
+
+                        AppRoute.BID_HOUSE -> {
+                            BidHouseScreen(
+                                uiState = bidHouseUiState,
+                                onSelectFilter = bidHouseViewModel::onSelectFilter,
+                                onPlaceBid = bidHouseViewModel::onPlaceBid,
+                                onBuyout = bidHouseViewModel::onBuyoutLot,
+                                onDismissNotice = bidHouseViewModel::onDismissNotice,
+                                onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
                         }
                     }

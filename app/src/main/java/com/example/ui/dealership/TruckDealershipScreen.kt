@@ -231,8 +231,7 @@ private fun TruckStoreBrowserView(
         }
         val modeOk = when {
             openMaker != null -> item.manufacturerId == openMaker.id
-            uiState.storeMode == DealerStoreMode.SECOND_HAND -> item.condition == ListingCondition.CERTIFIED_USED
-            else -> regionOk && catOk
+            else -> item.condition == ListingCondition.BRAND_NEW && regionOk && catOk
         }
         modeOk
     }
@@ -345,12 +344,12 @@ private fun TruckStoreBrowserView(
         Spacer(modifier = Modifier.height(12.dp))
 
         if (openMaker == null) {
-            // AM4 Store Mode Switcher: Manufacturers Store / Second-Hand / All Models
+            val brandNewCount = uiState.listings.count { it.condition == ListingCondition.BRAND_NEW }
+            // Factory-New Store Mode Switcher: Manufacturers Store / All Models
             DetailTabStrip(
                 tabs = listOf(
                     DealerStoreMode.MANUFACTURERS to "Manufacturers",
-                    DealerStoreMode.SECOND_HAND to "Second-Hand",
-                    DealerStoreMode.ALL_MODELS to "All Models (${uiState.listings.size})",
+                    DealerStoreMode.ALL_MODELS to "All New ($brandNewCount)",
                 ),
                 selectedTab = uiState.storeMode,
                 tagPrefix = "store_mode_tab",
@@ -493,8 +492,6 @@ private fun TruckStoreBrowserView(
                     AssetSectionHeader(
                         title = if (openMaker != null) {
                             "${openMaker.name.uppercase()} LINEUP (${visibleModels.size})"
-                        } else if (uiState.storeMode == DealerStoreMode.SECOND_HAND) {
-                            "SECOND-HAND AUCTION (${visibleModels.size})"
                         } else {
                             "ALL GLOBAL MODELS (${visibleModels.size})"
                         },

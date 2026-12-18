@@ -19,7 +19,6 @@ import kotlin.math.roundToInt
 
 enum class DealerStoreMode {
     MANUFACTURERS,
-    SECOND_HAND,
     ALL_MODELS,
 }
 

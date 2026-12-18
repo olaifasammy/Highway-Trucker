@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.DirectionsBoat
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.RvHookup
@@ -323,6 +324,9 @@ fun CityMapCanvas(
             // Moored cargo ship & tug wake in left harbor channel
             drawMooredCargoShip(tl, mapW, mapH, uiScale)
 
+            // 2.5 Harbor Infrastructure (Container Docks & Industrial Quay)
+            drawHarborInfrastructure(toScreen(0.01f, 0.35f), toScreen(0.18f, 0.65f), uiScale)
+
             // Urban Peninsula Asphalt/Concrete Slab + Concrete Seawall Rim
             drawRoundRect(
                 color = Color(0xFF181E27),
@@ -581,6 +585,41 @@ private fun DrawScope.drawMooredCargoShip(
     }
 }
 
+private fun DrawScope.drawHarborInfrastructure(topLeft: Offset, bottomRight: Offset, scale: Float) {
+    val harborHeight = bottomRight.y - topLeft.y
+
+    // Quay Wall (Concrete/Steel)
+    drawRect(
+        color = Color(0xFF2D3748),
+        topLeft = Offset(bottomRight.x - (25f * scale), topLeft.y),
+        size = Size(25f * scale, harborHeight)
+    )
+
+    // Gantry Crane Rails
+    for (i in 0 until 10) {
+        val y = topLeft.y + (i * (harborHeight / 10f))
+        drawLine(
+            color = Color(0xFF4A5568),
+            start = Offset(bottomRight.x - (60f * scale), y),
+            end = Offset(bottomRight.x - (25f * scale), y),
+            strokeWidth = 2f * scale
+        )
+    }
+
+    // Static Container Stacks
+    val containerColors = listOf(Color(0xFFE53E3E), Color(0xFF3182CE), Color(0xFF38A169), Color(0xFFD69E2E))
+    for (row in 0 until 4) {
+        for (col in 0 until 3) {
+            drawRoundRect(
+                color = containerColors[(row + col) % containerColors.size],
+                topLeft = Offset(topLeft.x + (col * 35f * scale), topLeft.y + (row * 60f * scale) + 40f * scale),
+                size = Size(30f * scale, 50f * scale),
+                cornerRadius = CornerRadius(2f * scale, 2f * scale)
+            )
+        }
+    }
+}
+
 private fun DrawScope.drawRealisticCityRooftopsAndFillers(
     tl: Offset,
     mapW: Float,
@@ -649,7 +688,7 @@ private fun DrawScope.drawRealisticCityRooftopsAndFillers(
 
     // 7. RIG DEALERSHIP (x 0.554..0.718, y 0.568..0.702)
     drawRoundRect(Color(0xFF1F2833), rectPos(0.554f, 0.568f), rectSize(0.164f, 0.134f), CornerRadius(5f * scale))
-    drawTexturedBuildingRoof(rectPos(0.562f, 0.576f), rectSize(0.100f, 0.068f), Color(0xFF2A3B4F), RoofStyle.GLASS_ATRIUM, scale, accentTrim = ElectricCyan)
+    drawTexturedBuildingRoof(rectPos(0.562f, 0.576f), rectSize(0.100f, 0.068f), Color(0xFF2A3B4F), RoofStyle.GLASS_ATRIUM, scale, accentTrim = ElectricCyan, elevation = 1.25f)
     drawStripedParkingLot(rectPos(0.670f, 0.576f), rectSize(0.042f, 0.068f), stallsCount = 4, verticalStalls = false, scale = scale, parkedCarIndices = listOf(0, 2))
     listOf(0.578f, 0.614f, 0.650f, 0.686f).forEachIndexed { i, tx ->
         val cabCol = listOf(ElectricCyan, Color(0xFFE2E8F0), HighwayGold, Color(0xFFEF4444))[i]
@@ -658,45 +697,48 @@ private fun DrawScope.drawRealisticCityRooftopsAndFillers(
 
     // 8. DIESEL TERMINAL (x 0.792..0.948, y 0.388..0.522)
     drawRoundRect(Color(0xFF212833), rectPos(0.792f, 0.388f), rectSize(0.156f, 0.134f), CornerRadius(5f * scale))
-    drawTexturedBuildingRoof(rectPos(0.800f, 0.398f), rectSize(0.102f, 0.058f), Color(0xFF475569), RoofStyle.CONCRETE_TERRACE, scale, accentTrim = Color(0xFFEF6820), addHvac = false)
-    drawTexturedBuildingRoof(rectPos(0.802f, 0.472f), rectSize(0.084f, 0.040f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale)
+    drawTexturedBuildingRoof(rectPos(0.800f, 0.398f), rectSize(0.102f, 0.058f), Color(0xFF475569), RoofStyle.CONCRETE_TERRACE, scale, accentTrim = Color(0xFFEF6820), addHvac = false, elevation = 1.15f)
+    drawTexturedBuildingRoof(rectPos(0.802f, 0.472f), rectSize(0.084f, 0.040f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, hasSolarPanels = true)
     drawParkedSemiRig(rectPos(0.920f, 0.46f), TravelDirection.NORTH, Color(0xFFEF6820), Color(0xFFE2E8F0), scale * 0.48f)
 
     // --- RANDOM REALISTIC URBAN FILLER BUILDINGS (densifying the city blocks!) ---
 
     // North Edge Strip (y 0.175..0.192)
-    drawTexturedBuildingRoof(rectPos(0.095f, 0.176f), rectSize(0.102f, 0.015f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, addHvac = false)
-    drawTexturedBuildingRoof(rectPos(0.272f, 0.176f), rectSize(0.090f, 0.015f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale, addHvac = false)
-    drawTexturedBuildingRoof(rectPos(0.556f, 0.176f), rectSize(0.116f, 0.015f), Color(0xFF3B4352), RoofStyle.TAR_MEMBRANE, scale, addHvac = false)
-    drawTexturedBuildingRoof(rectPos(0.794f, 0.176f), rectSize(0.120f, 0.015f), Color(0xFF3E4756), RoofStyle.CORRUGATED_STEEL, scale, addHvac = false)
+    drawTexturedBuildingRoof(rectPos(0.095f, 0.176f), rectSize(0.102f, 0.015f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, addHvac = false, elevation = 0.85f)
+    drawTexturedBuildingRoof(rectPos(0.272f, 0.176f), rectSize(0.090f, 0.015f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale, addHvac = false, elevation = 0.85f)
+    drawTexturedBuildingRoof(rectPos(0.556f, 0.176f), rectSize(0.116f, 0.015f), Color(0xFF3B4352), RoofStyle.TAR_MEMBRANE, scale, addHvac = false, elevation = 0.9f)
+    drawTexturedBuildingRoof(rectPos(0.794f, 0.176f), rectSize(0.120f, 0.015f), Color(0xFF3E4756), RoofStyle.CORRUGATED_STEEL, scale, addHvac = false, elevation = 0.9f)
 
     // Far-West Blocks (x 0.095..0.198)
-    drawTexturedBuildingRoof(rectPos(0.095f, 0.232f), rectSize(0.103f, 0.052f), Color(0xFF384152), RoofStyle.CORRUGATED_STEEL, scale)
-    drawTexturedBuildingRoof(rectPos(0.095f, 0.294f), rectSize(0.103f, 0.046f), Color(0xFF4B5563), RoofStyle.TAR_MEMBRANE, scale)
-    drawTexturedBuildingRoof(rectPos(0.095f, 0.570f), rectSize(0.103f, 0.062f), Color(0xFF3E4756), RoofStyle.CORRUGATED_STEEL, scale)
-    drawTexturedBuildingRoof(rectPos(0.095f, 0.642f), rectSize(0.103f, 0.056f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale)
-    drawTexturedBuildingRoof(rectPos(0.095f, 0.748f), rectSize(0.103f, 0.058f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale)
+    drawTexturedBuildingRoof(rectPos(0.095f, 0.232f), rectSize(0.103f, 0.052f), Color(0xFF384152), RoofStyle.CORRUGATED_STEEL, scale, elevation = 1.1f)
+    drawTexturedBuildingRoof(rectPos(0.095f, 0.294f), rectSize(0.103f, 0.046f), Color(0xFF4B5563), RoofStyle.TAR_MEMBRANE, scale, hasSolarPanels = true)
+    drawTexturedBuildingRoof(rectPos(0.095f, 0.570f), rectSize(0.103f, 0.062f), Color(0xFF3E4756), RoofStyle.CORRUGATED_STEEL, scale, elevation = 1.2f)
+    drawTexturedBuildingRoof(rectPos(0.095f, 0.642f), rectSize(0.103f, 0.056f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale, elevation = 0.95f)
+    drawTexturedBuildingRoof(rectPos(0.095f, 0.748f), rectSize(0.103f, 0.058f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, hasSolarPanels = true)
 
     // Far-East Blocks (x 0.792..0.948)
-    drawTexturedBuildingRoof(rectPos(0.794f, 0.232f), rectSize(0.088f, 0.056f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale)
-    drawTexturedBuildingRoof(rectPos(0.890f, 0.232f), rectSize(0.056f, 0.106f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale)
+    drawTexturedBuildingRoof(rectPos(0.794f, 0.232f), rectSize(0.088f, 0.056f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, elevation = 1.2f)
+    drawTexturedBuildingRoof(rectPos(0.890f, 0.232f), rectSize(0.056f, 0.106f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale, elevation = 1.1f)
     drawStripedParkingLot(rectPos(0.794f, 0.296f), rectSize(0.088f, 0.042f), stallsCount = 4, verticalStalls = true, scale = scale, parkedCarIndices = listOf(1, 3))
 
     // 9. TRAILER MARKET LOT (Far-East South Block: x 0.794..0.948, y 0.568..0.702)
     drawRoundRect(Color(0xFF1F2333), rectPos(0.794f, 0.568f), rectSize(0.154f, 0.134f), CornerRadius(5f * scale))
-    drawTexturedBuildingRoof(rectPos(0.802f, 0.576f), rectSize(0.068f, 0.044f), Color(0xFF2E3548), RoofStyle.GLASS_ATRIUM, scale, accentTrim = Color(0xFF8B7CFA), addHvac = false)
+    drawTexturedBuildingRoof(rectPos(0.802f, 0.576f), rectSize(0.068f, 0.044f), Color(0xFF2E3548), RoofStyle.GLASS_ATRIUM, scale, accentTrim = Color(0xFF8B7CFA), addHvac = false, elevation = 1.1f)
     drawStripedParkingLot(rectPos(0.878f, 0.576f), rectSize(0.062f, 0.044f), stallsCount = 3, verticalStalls = true, scale = scale, parkedCarIndices = listOf(0, 2))
     // Parked unhitched trailers staged across the sales apron
     drawParkedTrailerOnly(rectPos(0.822f, 0.664f), TravelDirection.SOUTH, Color(0xFFE2E8F0), isTanker = false, scale = scale * 0.64f)
     drawParkedTrailerOnly(rectPos(0.866f, 0.664f), TravelDirection.SOUTH, Color(0xFF38BDF8), isTanker = false, scale = scale * 0.64f)
     drawParkedTrailerOnly(rectPos(0.912f, 0.664f), TravelDirection.SOUTH, Color(0xFFCBD5E1), isTanker = true, scale = scale * 0.64f)
 
-    // South Waterfront Commercial & Residential Row (y 0.748..0.808)
-    drawTexturedBuildingRoof(rectPos(0.272f, 0.748f), rectSize(0.072f, 0.060f), Color(0xFF4B5563), RoofStyle.PITCHED_SLATE, scale)
-    drawTexturedBuildingRoof(rectPos(0.352f, 0.748f), rectSize(0.074f, 0.060f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale)
-    drawTexturedBuildingRoof(rectPos(0.554f, 0.748f), rectSize(0.086f, 0.060f), Color(0xFF384152), RoofStyle.CORRUGATED_STEEL, scale)
-    drawStripedParkingLot(rectPos(0.648f, 0.748f), rectSize(0.070f, 0.060f), stallsCount = 4, verticalStalls = true, scale = scale, parkedCarIndices = listOf(0, 1, 3))
-    drawTexturedBuildingRoof(rectPos(0.794f, 0.748f), rectSize(0.152f, 0.060f), Color(0xFF3E4756), RoofStyle.TAR_MEMBRANE, scale)
+    // South Waterfront Commercial & BID HOUSE AUCTION YARD (y 0.748..0.808)
+    drawTexturedBuildingRoof(rectPos(0.272f, 0.748f), rectSize(0.072f, 0.060f), Color(0xFF4B5563), RoofStyle.PITCHED_SLATE, scale, elevation = 0.9f)
+    drawTexturedBuildingRoof(rectPos(0.352f, 0.748f), rectSize(0.074f, 0.060f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, hasSolarPanels = true)
+    // Bid House & Used Yard (x 0.554..0.718, y 0.748..0.808)
+    drawRoundRect(Color(0xFF212631), rectPos(0.554f, 0.748f), rectSize(0.164f, 0.060f), CornerRadius(5f * scale))
+    drawTexturedBuildingRoof(rectPos(0.562f, 0.754f), rectSize(0.076f, 0.048f), Color(0xFF3A4252), RoofStyle.CORRUGATED_STEEL, scale, accentTrim = HighwayGold, elevation = 1.2f)
+    drawParkedTractorCabOnly(rectPos(0.662f, 0.778f), TravelDirection.WEST, HighwayGold, scale * 0.60f)
+    drawParkedTractorCabOnly(rectPos(0.696f, 0.778f), TravelDirection.WEST, Color(0xFF94A3B8), scale * 0.60f)
+    drawTexturedBuildingRoof(rectPos(0.794f, 0.748f), rectSize(0.152f, 0.060f), Color(0xFF3E4756), RoofStyle.TAR_MEMBRANE, scale, elevation = 1.3f, hasSolarPanels = true)
 }
 
 @Composable
@@ -807,4 +849,5 @@ private fun cityBuildingIcon(type: CityBuildingType): ImageVector = when (type) 
     CityBuildingType.CITY_HALL -> Icons.Rounded.Apartment
     CityBuildingType.FUEL_DEPOT -> Icons.Rounded.LocalGasStation
     CityBuildingType.FREIGHT_PORT -> Icons.Rounded.DirectionsBoat
+    CityBuildingType.BID_HOUSE -> Icons.Rounded.Gavel
 }

@@ -12,6 +12,7 @@ enum class CityBuildingType {
     COMPANY_HQ,
     DEALERSHIP,
     TRAILER_MARKET,
+    BID_HOUSE,
     BANK,
     GOVERNMENT,
     SPARE_PARTS,
@@ -26,6 +27,7 @@ enum class HqBuildingType {
     SERVICE_WORKSHOP,
     FUEL_WASH_BAY,
     PARTS_WAREHOUSE,
+    FREIGHT_DOCK,
 }
 
 data class CityBuilding(
@@ -58,7 +60,7 @@ sealed interface SelectedStructure {
 }
 
 data class DashboardUiState(
-    val company: CompanyProfile,
+    val company: CompanyProfile = CompanyProfile("Apex Logistics", "AL", 1, 50_000, 2),
     val viewMode: DashboardViewMode = DashboardViewMode.CITY_MAP,
     val cityBuildings: List<CityBuilding> = defaultCityBuildings(company.name),
     val hqBuildings: List<HqBuilding> = defaultHqBuildings(company.name),
@@ -78,15 +80,6 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         hasNotification = true,
     ),
     CityBuilding(
-        type = CityBuildingType.CITY_HALL,
-        name = "City Hall",
-        district = "Civic Square",
-        description = "Municipal permits, overweight haul clearances, and city operating licenses.",
-        mapX = 0.34f,
-        mapY = 0.28f,
-        pinColor = Color(0xFF3E68F4),
-    ),
-    CityBuilding(
         type = CityBuildingType.GOVERNMENT,
         name = "Gov. Transport Dept",
         district = "North Civic Block",
@@ -94,6 +87,15 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         mapX = 0.64f,
         mapY = 0.28f,
         pinColor = Color(0xFF635BFF),
+    ),
+    CityBuilding(
+        type = CityBuildingType.CITY_HALL,
+        name = "City Hall",
+        district = "Civic Square",
+        description = "Municipal employment, staff recruitment, and local carrier operating permits.",
+        mapX = 0.34f,
+        mapY = 0.28f,
+        pinColor = Color(0xFF3E68F4),
     ),
     CityBuilding(
         type = CityBuildingType.BANK,
@@ -108,10 +110,20 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         type = CityBuildingType.DEALERSHIP,
         name = "Truck Dealership",
         district = "South Highway Row",
-        description = "Configure and buy Class 8 aero linehaul, cabover urban, and heavy mountain tractors.",
+        description = "Factory-new Class 8 aero linehaul, cabover urban, and heavy mountain tractors.",
         mapX = 0.64f,
         mapY = 0.64f,
         pinColor = Color(0xFF00C8FF),
+        hasNotification = true,
+    ),
+    CityBuilding(
+        type = CityBuildingType.BID_HOUSE,
+        name = "Bid House & Used Yard",
+        district = "South Auction Lot",
+        description = "Second-hand fleet auctions, repossessed tractors, and certified used heavy haulers.",
+        mapX = 0.64f,
+        mapY = 0.80f,
+        pinColor = Color(0xFFE4B444),
         hasNotification = true,
     ),
     CityBuilding(
@@ -217,5 +229,16 @@ fun defaultHqBuildings(companyName: String): List<HqBuilding> = listOf(
         normW = 0.22f,
         normH = 0.125f,
         accentColor = Color(0xFF6E5BF7),
+    ),
+    HqBuilding(
+        type = HqBuildingType.FREIGHT_DOCK,
+        name = "Freight Terminal Dock",
+        role = "Regional LTL & Cross-Dock",
+        description = "Less-Than-Truckload (LTL) loading dock for regional freight consolidation and city-to-city distribution.",
+        normX = 0.40f,
+        normY = 0.385f,
+        normW = 0.41f,
+        normH = 0.125f,
+        accentColor = Color(0xFF8B7CFA),
     ),
 )

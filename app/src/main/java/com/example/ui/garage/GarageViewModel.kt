@@ -164,6 +164,16 @@ class GarageViewModel(
         _uiState.update { it.copy(workshopFilter = filter) }
     }
 
+    fun onScanWorkshopFleet() {
+        _uiState.update {
+            it.copy(
+                workshopHasScanned = true,
+                workshopFilter = WorkshopVehicleFilter.ALL,
+                statusNotice = null,
+            )
+        }
+    }
+
     fun onOpenWorkshopAsset(assetKey: String) {
         _uiState.update {
             it.copy(
@@ -178,6 +188,17 @@ class GarageViewModel(
         _uiState.update {
             it.copy(
                 workshopSelectedAssetKey = null,
+                statusNotice = null,
+            )
+        }
+    }
+
+    fun onExitWorkshop() {
+        _uiState.update {
+            it.copy(
+                workshopSelectedAssetKey = null,
+                workshopHasScanned = false,
+                workshopFilter = WorkshopVehicleFilter.ALL,
                 statusNotice = null,
             )
         }

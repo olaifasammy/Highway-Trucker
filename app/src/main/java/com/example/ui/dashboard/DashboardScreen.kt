@@ -80,6 +80,13 @@ fun DashboardScreen(
     onOpenTrailerMarket: () -> Unit,
     onOpenFuelTerminal: () -> Unit,
     onOpenFuelStorage: () -> Unit,
+    onOpenCityHall: () -> Unit,
+    onOpenHarbor: () -> Unit,
+    onOpenGovernment: () -> Unit,
+    onOpenDispatch: () -> Unit,
+    onOpenFreightDock: () -> Unit,
+    onOpenBank: () -> Unit,
+    onOpenBidHouse: () -> Unit,
     onDismissSelection: () -> Unit,
     onNavigateBackToWelcome: () -> Unit,
     modifier: Modifier = Modifier,
@@ -119,6 +126,11 @@ fun DashboardScreen(
                                     CityBuildingType.DEALERSHIP -> onOpenTruckDealership()
                                     CityBuildingType.TRAILER_MARKET -> onOpenTrailerMarket()
                                     CityBuildingType.FUEL_DEPOT -> onOpenFuelTerminal()
+                                    CityBuildingType.CITY_HALL -> onOpenCityHall()
+                                    CityBuildingType.FREIGHT_PORT -> onOpenHarbor()
+                                    CityBuildingType.GOVERNMENT -> onOpenGovernment()
+                                    CityBuildingType.BANK -> onOpenBank()
+                                    CityBuildingType.BID_HOUSE -> onOpenBidHouse()
                                     else -> onSelectCityBuilding(building)
                                 }
                             },
@@ -136,6 +148,8 @@ fun DashboardScreen(
                                     HqBuildingType.PARTS_WAREHOUSE -> onOpenStorage()
                                     HqBuildingType.SERVICE_WORKSHOP -> onOpenWorkshop()
                                     HqBuildingType.FUEL_WASH_BAY -> onOpenFuelStorage()
+                                    HqBuildingType.DISPATCH_OFFICE -> onOpenDispatch()
+                                    HqBuildingType.FREIGHT_DOCK -> onOpenFreightDock()
                                     else -> onSelectHqBuilding(building)
                                 }
                             },

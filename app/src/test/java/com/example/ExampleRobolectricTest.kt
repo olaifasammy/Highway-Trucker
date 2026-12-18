@@ -13,11 +13,26 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.ActiveBankLoan
+import com.example.data.BankRepository
+import com.example.data.BankTransaction
+import com.example.data.CityHallRepository
+import com.example.data.CityPermitType
 import com.example.data.CompanyProfile
 import com.example.data.CompanyRepository
 import com.example.data.DataStoreCompanyRepository
 import com.example.data.GarageRepository
+import com.example.data.OperatingAuthorityTier
+import com.example.data.PartnerBank
+import com.example.data.PersistedBankState
+import com.example.data.PersistedCityHallState
 import com.example.data.PersistedGarageState
+import com.example.data.ZoningPermitType
+import com.example.ui.bank.BankScreen
+import com.example.ui.bank.BankViewModel
+import com.example.ui.cityhall.CityHallScreen
+import com.example.ui.cityhall.CityHallTab
+import com.example.ui.cityhall.CityHallViewModel
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.dashboard.DashboardViewModel
 import com.example.ui.dealership.DealershipViewModel
@@ -143,6 +158,8 @@ class ExampleRobolectricTest {
         var openedTrailerMarket = false
         var openedFuelTerminal = false
         var openedFuelStorage = false
+        var openedCityHall = false
+        var openedBank = false
 
         composeRule.setContent {
             val state by dashboardVm.uiState.collectAsStateWithLifecycle()
@@ -161,6 +178,8 @@ class ExampleRobolectricTest {
                         onOpenTrailerMarket = { openedTrailerMarket = true },
                         onOpenFuelTerminal = { openedFuelTerminal = true },
                         onOpenFuelStorage = { openedFuelStorage = true },
+                        onOpenCityHall = { openedCityHall = true },
+                        onOpenBank = { openedBank = true },
                         onDismissSelection = dashboardVm::onDismissSelection,
                         onNavigateBackToWelcome = { navigatedBack = true },
                     )
@@ -218,6 +237,9 @@ class ExampleRobolectricTest {
                     uiState = state,
                     onSelectFilter = garageVm::onSelectGarageFilter,
                     onOpenTruck = garageVm::onOpenTruck,
+                    onOpenTruckWorkshop = { truckId ->
+                        garageVm.onOpenWorkshopAsset("truck:$truckId")
+                    },
                     onCloseDetail = garageVm::onCloseTruckDetail,
                     onSelectTruckTab = garageVm::onSelectTruckTab,
                     onSetTruckTrailer = garageVm::onSetTruckTrailer,
@@ -245,6 +267,8 @@ class ExampleRobolectricTest {
 
         // Open truck detail -> pull Dry Van from Company Storage
         composeRule.onNodeWithTag("garage_truck_aero_sleeper").performClick()
+        composeRule.onNodeWithTag("garage_truck_workshop_aero_sleeper").assertIsDisplayed()
+        composeRule.onNodeWithTag("garage_truck_open_aero_sleeper").performClick()
         composeRule.onNodeWithTag("garage_asset_detail_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("truck_hitch_dry_van").performScrollTo().performClick()
         composeRule.onNodeWithTag("garage_bay_coupled_trailer").assertIsDisplayed()
@@ -374,6 +398,7 @@ class ExampleRobolectricTest {
                 WorkshopScreen(
                     uiState = state,
                     onSelectFilter = garageVm::onSelectWorkshopFilter,
+                    onScanFleet = garageVm::onScanWorkshopFleet,
                     onOpenAsset = garageVm::onOpenWorkshopAsset,
                     onCloseAsset = garageVm::onCloseWorkshopAsset,
                     onSelectTab = garageVm::onSelectWorkshopTab,
@@ -397,6 +422,8 @@ class ExampleRobolectricTest {
             }
         }
 
+        composeRule.onNodeWithTag("workshop_scan_prompt").assertIsDisplayed()
+        composeRule.onNodeWithTag("workshop_scan_button").performClick()
         composeRule.onNodeWithTag("workshop_assets_list").assertIsDisplayed()
         composeRule.onNodeWithTag("workshop_asset_truck_heavy_hauler").performClick()
         composeRule.onNodeWithTag("workshop_detail_screen").assertIsDisplayed()
@@ -473,7 +500,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("fuel_storage_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("fuel_storage_tank_canvas").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("fuel_storage_refuel_aero_sleeper").performScrollTo().performClick()
+        composeRule.onNodeWithTag("fuel_all_from_tank_button").performClick()
         val fueledAero = garageVm.uiState.value.trucks.first { it.id == "aero_sleeper" }
         assertEquals(100, fueledAero.fuelPercent)
         assertTrue(garageVm.uiState.value.fuelStorage.dieselGallons < afterOrderStorage.dieselGallons)
@@ -485,6 +512,181 @@ class ExampleRobolectricTest {
         assertTrue(afterTripAero.fuelGallons < fueledAero.fuelGallons)
         assertTrue(afterTripAero.oilQuarts < fueledAero.oilQuarts)
         assertEquals(fueledAero.odometerMiles + 250, afterTripAero.odometerMiles)
+    }
+    @Test
+    fun `city hall screen unlocks authority permit and updates compliance`() {
+        val companyRepo = FakeCompanyRepository().apply { seedCompany("Metro Freight", 50_000) }
+        val garageRepo = FakeGarageRepository()
+        val cityHallRepo = FakeCityHallRepository()
+        val cityHallVm = CityHallViewModel(
+            cityHallRepository = cityHallRepo,
+            garageRepository = garageRepo,
+            companyRepository = companyRepo,
+        )
+
+        composeRule.setContent {
+            val state by cityHallVm.uiState.collectAsStateWithLifecycle()
+            HighwayTruckerTheme {
+                CityHallScreen(
+                    uiState = state,
+                    onSelectTab = cityHallVm::onSelectTab,
+                    onUpgradeAuthority = cityHallVm::onUpgradeAuthority,
+                    onPurchasePermit = cityHallVm::onPurchasePermit,
+                    onPurchaseZoning = cityHallVm::onPurchaseZoning,
+                    onPayTaxes = cityHallVm::onPayTaxes,
+                    onRequestComplianceAudit = cityHallVm::onRequestComplianceAudit,
+                    onClaimTender = cityHallVm::onClaimMunicipalTender,
+                    onRefreshTenders = cityHallVm::onRefreshTenders,
+                    onDismissNotice = cityHallVm::onDismissNotice,
+                    onExit = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("city_hall_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("upgrade_authority_regional").performClick()
+        composeRule.onNodeWithTag("city_hall_notice").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("city_hall_tab_compliance").performClick()
+        composeRule.onNodeWithTag("city_hall_safety_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("city_hall_audit_button").performClick()
+
+        composeRule.onNodeWithTag("city_hall_tab_zoning").performClick()
+        composeRule.onNodeWithTag("city_hall_zoning_list").assertIsDisplayed()
+    }
+
+    @Test
+    fun `bank screen switches between two banks borrows loan deposits and logs ledger`() {
+        val companyRepo = FakeCompanyRepository().apply { seedCompany("Metro Freight", 50_000) }
+        val garageRepo = FakeGarageRepository()
+        val cityHallRepo = FakeCityHallRepository()
+        val bankRepo = FakeBankRepository()
+        val bankVm = BankViewModel(
+            bankRepository = bankRepo,
+            companyRepository = companyRepo,
+            garageRepository = garageRepo,
+            cityHallRepository = cityHallRepo,
+        )
+
+        composeRule.setContent {
+            val state by bankVm.uiState.collectAsStateWithLifecycle()
+            HighwayTruckerTheme {
+                BankScreen(
+                    uiState = state,
+                    onSelectBank = bankVm::onSelectBank,
+                    onSelectTab = bankVm::onSelectTab,
+                    onApplyLoan = bankVm::onApplyForLoan,
+                    onPayInstallment = bankVm::onPayInstallment,
+                    onPayoffLoan = bankVm::onPayoffLoan,
+                    onDeposit = bankVm::onDepositToBank,
+                    onDepositCustom = bankVm::onDepositCustomAmount,
+                    onWithdrawCustom = bankVm::onWithdrawCustomAmount,
+                    onWithdrawSavings = bankVm::onWithdrawSavings,
+                    onCollectYield = bankVm::onCollectTreasuryYield,
+                    onDismissNotice = bankVm::onDismissNotice,
+                    onExit = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("bank_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("bank_selector_metro_commercial").assertIsDisplayed()
+        composeRule.onNodeWithTag("bank_selector_continental_trust").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("apply_loan_mcb_working_capital").performClick()
+        composeRule.onNodeWithTag("bank_notice").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("bank_tab_treasury").performClick()
+        composeRule.onNodeWithTag("deposit_button_reserve_5k").performClick()
+
+        composeRule.onNodeWithTag("bank_tab_ledger").performClick()
+        composeRule.onNodeWithTag("bank_ledger_list").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("bank_selector_continental_trust").performClick()
+        composeRule.onNodeWithTag("bank_ledger_empty").assertIsDisplayed()
+    }
+}
+
+private class FakeBankRepository : BankRepository {
+    private val state = MutableStateFlow(PersistedBankState())
+    override val bankState: Flow<PersistedBankState> = state
+
+    override suspend fun addLoan(loan: ActiveBankLoan, transaction: BankTransaction) {
+        state.value = state.value.copy(
+            activeLoans = state.value.activeLoans + loan,
+            transactions = listOf(transaction) + state.value.transactions,
+        )
+    }
+
+    override suspend fun recordLoanPayment(
+        loanId: String,
+        paymentAmountDollars: Int,
+        isFullPayoff: Boolean,
+        transaction: BankTransaction,
+    ) {
+        val updated = state.value.activeLoans.mapNotNull { loan ->
+            if (loan.id != loanId) loan
+            else if (isFullPayoff || loan.remainingDollars <= paymentAmountDollars) null
+            else loan.copy(remainingDollars = loan.remainingDollars - paymentAmountDollars)
+        }
+        state.value = state.value.copy(
+            activeLoans = updated,
+            transactions = listOf(transaction) + state.value.transactions,
+        )
+    }
+
+    override suspend fun adjustSavings(
+        bank: PartnerBank,
+        deltaDollars: Int,
+        transaction: BankTransaction,
+    ) {
+        state.value = when (bank) {
+            PartnerBank.METRO_COMMERCIAL -> state.value.copy(
+                metroSavingsDollars = (state.value.metroSavingsDollars + deltaDollars).coerceAtLeast(0),
+                transactions = listOf(transaction) + state.value.transactions,
+            )
+            PartnerBank.CONTINENTAL_TRUST -> state.value.copy(
+                continentalSavingsDollars = (state.value.continentalSavingsDollars + deltaDollars).coerceAtLeast(0),
+                transactions = listOf(transaction) + state.value.transactions,
+            )
+        }
+    }
+
+    override suspend fun clearBankState() {
+        state.value = PersistedBankState()
+    }
+}
+
+private class FakeCityHallRepository : CityHallRepository {
+    private val state = MutableStateFlow(PersistedCityHallState())
+    override val cityHallState: Flow<PersistedCityHallState> = state
+
+    override suspend fun setAuthorityTier(tier: OperatingAuthorityTier) {
+        state.value = state.value.copy(authorityTier = tier)
+    }
+
+    override suspend fun unlockPermit(permit: CityPermitType) {
+        state.value = state.value.copy(unlockedPermits = state.value.unlockedPermits + permit)
+    }
+
+    override suspend fun unlockZoning(zoning: ZoningPermitType) {
+        state.value = state.value.copy(unlockedZoning = state.value.unlockedZoning + zoning)
+    }
+
+    override suspend fun markTenderClaimed(tenderId: String) {
+        state.value = state.value.copy(claimedTenders = state.value.claimedTenders + tenderId)
+    }
+
+    override suspend fun recordTaxesPaid(day: Int) {
+        state.value = state.value.copy(lastTaxPaidDay = day)
+    }
+
+    override suspend fun setAuditResult(verified: Boolean, penaltyCleared: Boolean) {
+        state.value = state.value.copy(auditVerified = verified)
+    }
+
+    override suspend fun clearCityHall() {
+        state.value = PersistedCityHallState()
     }
 }
 

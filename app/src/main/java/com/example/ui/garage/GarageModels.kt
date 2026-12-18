@@ -590,7 +590,6 @@ enum class TrailerDetailTab {
 
 enum class WorkshopVehicleFilter {
     ALL,
-    NEEDS_SERVICE,
     TRACTORS,
     TRAILERS,
 }
@@ -1311,6 +1310,7 @@ data class GarageUiState(
     val selectedTrailerId: String? = null,
     val selectedTrailerTab: TrailerDetailTab = TrailerDetailTab.ASSIGNMENT_CONFIG,
     val workshopFilter: WorkshopVehicleFilter = WorkshopVehicleFilter.ALL,
+    val workshopHasScanned: Boolean = false,
     val workshopSelectedAssetKey: String? = null, // "truck:<id>" or "trailer:<id>"
     val workshopBayTab: WorkshopBayTab = WorkshopBayTab.REPAIR_PARTS,
     val trucks: List<GarageTruck> = defaultGarageTrucks(),

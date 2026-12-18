@@ -37,7 +37,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -72,6 +74,7 @@ import com.example.ui.theme.TextSecondary
 fun WorkshopScreen(
     uiState: GarageUiState,
     onSelectFilter: (WorkshopVehicleFilter) -> Unit,
+    onScanFleet: () -> Unit,
     onOpenAsset: (String) -> Unit,
     onCloseAsset: () -> Unit,
     onSelectTab: (WorkshopBayTab) -> Unit,
@@ -176,6 +179,7 @@ fun WorkshopScreen(
                         WorkshopRosterView(
                             uiState = uiState,
                             onSelectFilter = onSelectFilter,
+                            onScanFleet = onScanFleet,
                             onOpenAsset = onOpenAsset,
                             onExit = onExit,
                         )
@@ -190,27 +194,25 @@ fun WorkshopScreen(
 private fun WorkshopRosterView(
     uiState: GarageUiState,
     onSelectFilter: (WorkshopVehicleFilter) -> Unit,
+    onScanFleet: () -> Unit,
     onOpenAsset: (String) -> Unit,
     onExit: () -> Unit,
 ) {
-    val needsServiceCount = uiState.trucks.count { it.serviceCostDollars > 0 } +
-        uiState.trailers.count { it.serviceCostDollars > 0 }
+    val trucksNeedingService = uiState.trucks.filter { it.serviceCostDollars > 0 }
+    val trailersNeedingService = uiState.trailers.filter { it.serviceCostDollars > 0 }
+    val needsServiceCount = trucksNeedingService.size + trailersNeedingService.size
 
     val showTrucks = uiState.workshopFilter != WorkshopVehicleFilter.TRAILERS
     val showTrailers = uiState.workshopFilter != WorkshopVehicleFilter.TRACTORS
 
-    val filteredTrucks = if (showTrucks) {
-        uiState.trucks.filter {
-            uiState.workshopFilter != WorkshopVehicleFilter.NEEDS_SERVICE || it.serviceCostDollars > 0
-        }
+    val filteredTrucks = if (uiState.workshopHasScanned && showTrucks) {
+        trucksNeedingService
     } else {
         emptyList()
     }
 
-    val filteredTrailers = if (showTrailers) {
-        uiState.trailers.filter {
-            uiState.workshopFilter != WorkshopVehicleFilter.NEEDS_SERVICE || it.serviceCostDollars > 0
-        }
+    val filteredTrailers = if (uiState.workshopHasScanned && showTrailers) {
+        trailersNeedingService
     } else {
         emptyList()
     }
@@ -254,7 +256,11 @@ private fun WorkshopRosterView(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "${uiState.trucks.size + uiState.trailers.size} Fleet Units · $needsServiceCount Need Service",
+                    text = if (uiState.workshopHasScanned) {
+                        "$needsServiceCount of ${uiState.trucks.size + uiState.trailers.size} Units Need Service"
+                    } else {
+                        "Run diagnostic scan to inspect fleet"
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                     color = TextSecondary,
                     maxLines = 1,
@@ -292,105 +298,225 @@ private fun WorkshopRosterView(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterPillChip(
-                label = "All (${uiState.trucks.size + uiState.trailers.size})",
-                selected = uiState.workshopFilter == WorkshopVehicleFilter.ALL,
-                tag = "workshop_filter_all",
-                onClick = { onSelectFilter(WorkshopVehicleFilter.ALL) },
-            )
-            FilterPillChip(
-                label = "Needs Service ($needsServiceCount)",
-                selected = uiState.workshopFilter == WorkshopVehicleFilter.NEEDS_SERVICE,
-                tag = "workshop_filter_needs_service",
-                onClick = { onSelectFilter(WorkshopVehicleFilter.NEEDS_SERVICE) },
-            )
-            FilterPillChip(
-                label = "Tractors (${uiState.trucks.size})",
-                selected = uiState.workshopFilter == WorkshopVehicleFilter.TRACTORS,
-                tag = "workshop_filter_tractors",
-                onClick = { onSelectFilter(WorkshopVehicleFilter.TRACTORS) },
-            )
-            FilterPillChip(
-                label = "Trailers (${uiState.trailers.size})",
-                selected = uiState.workshopFilter == WorkshopVehicleFilter.TRAILERS,
-                tag = "workshop_filter_trailers",
-                onClick = { onSelectFilter(WorkshopVehicleFilter.TRAILERS) },
-            )
-        }
+        if (!uiState.workshopHasScanned) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("workshop_scan_prompt"),
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xFF12161E),
+                border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.35f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(HighwayGold.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = HighwayGold,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
 
-        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("workshop_assets_list"),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (filteredTrucks.isNotEmpty()) {
-                item(key = "ws_trucks_header") {
-                    AssetSectionHeader(
-                        title = "TRACTORS IN SERVICE BAY (${filteredTrucks.size})",
-                        hint = "10 repairable parts + visual tuning",
+                    Text(
+                        text = "Fleet Diagnostic Scanner",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
                     )
-                }
-                items(items = filteredTrucks, key = { "ws_trk_${it.id}" }) { truck ->
-                    val minPart = TruckPartType.entries.minByOrNull { truck.partHealth(it) }
-                    val minHealth = minPart?.let { truck.partHealth(it) } ?: truck.overallCondition
-                    WorkshopRosterCard(
-                        unitCode = truck.unitCode,
-                        title = truck.name,
-                        subtitle = "${truck.tuningTier.label} · ${truck.axleConfig.storageKey} · ${truck.cablingPackage.shortLabel}",
-                        lowestHealthLabel = if (minHealth < 100 && minPart != null) {
-                            "Lowest: ${minPart.label} ($minHealth%)"
-                        } else {
-                            "All 10 Systems Ready"
-                        },
-                        overhaulCost = truck.serviceCostDollars,
-                        drawableRes = truck.drawableRes,
-                        livery = truck.livery,
-                        accent = truck.accentColor,
-                        tag = "workshop_asset_truck_${truck.id}",
-                        onClick = { onOpenAsset("truck:${truck.id}") },
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Scan your fleet to detect worn parts, mechanical faults, or trailers due for DOT servicing. Or open a specific truck directly from Garage.",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = TextSecondary,
                     )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = onScanFleet,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HighwayGold,
+                            contentColor = Color(0xFF111418),
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("workshop_scan_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Scan Fleet for Repair & Service",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                    }
                 }
             }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterPillChip(
+                    label = "Need Service ($needsServiceCount)",
+                    selected = uiState.workshopFilter == WorkshopVehicleFilter.ALL,
+                    tag = "workshop_filter_all",
+                    onClick = { onSelectFilter(WorkshopVehicleFilter.ALL) },
+                )
+                FilterPillChip(
+                    label = "Tractors (${trucksNeedingService.size})",
+                    selected = uiState.workshopFilter == WorkshopVehicleFilter.TRACTORS,
+                    tag = "workshop_filter_tractors",
+                    onClick = { onSelectFilter(WorkshopVehicleFilter.TRACTORS) },
+                )
+                FilterPillChip(
+                    label = "Trailers (${trailersNeedingService.size})",
+                    selected = uiState.workshopFilter == WorkshopVehicleFilter.TRAILERS,
+                    tag = "workshop_filter_trailers",
+                    onClick = { onSelectFilter(WorkshopVehicleFilter.TRAILERS) },
+                )
+                FilterPillChip(
+                    label = "Re-scan",
+                    selected = false,
+                    tag = "workshop_rescan_button",
+                    onClick = onScanFleet,
+                )
+            }
 
-            if (filteredTrailers.isNotEmpty()) {
-                item(key = "ws_trailers_header") {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AssetSectionHeader(
-                        title = "TRAILERS & DOT INSPECTION (${filteredTrailers.size})",
-                        hint = "6 repairable systems + DOT check",
-                    )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (filteredTrucks.isEmpty() && filteredTrailers.isEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("workshop_all_clear"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF12161E),
+                    border = BorderStroke(1.dp, Color(0xFF4ADE80).copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF4ADE80),
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (needsServiceCount == 0) {
+                                    "All Fleet Units Passed Inspection"
+                                } else {
+                                    "No Units in This Category Need Service"
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Healthy vehicles stay out of the service bay. Open a specific truck from Garage for custom tuning.",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
+                                color = TextSecondary,
+                            )
+                        }
+                    }
                 }
-                items(items = filteredTrailers, key = { "ws_trl_${it.id}" }) { trailer ->
-                    val minPart = TrailerPartType.entries.minByOrNull { trailer.partHealth(it) }
-                    val minHealth = minPart?.let { trailer.partHealth(it) } ?: trailer.overallCondition
-                    WorkshopRosterCard(
-                        unitCode = trailer.unitCode,
-                        title = trailer.name,
-                        subtitle = "${trailer.cargoMode.title} · DOT ${trailer.dotDaysRemaining}d",
-                        lowestHealthLabel = if (minHealth < 100 && minPart != null) {
-                            "Lowest: ${minPart.label} ($minHealth%)"
-                        } else {
-                            "All 6 Systems Ready"
-                        },
-                        overhaulCost = trailer.serviceCostDollars,
-                        drawableRes = trailer.drawableRes,
-                        livery = trailer.livery,
-                        accent = trailer.accentColor,
-                        tag = "workshop_asset_trailer_${trailer.id}",
-                        onClick = { onOpenAsset("trailer:${trailer.id}") },
-                    )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("workshop_assets_list"),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (filteredTrucks.isNotEmpty()) {
+                        item(key = "ws_trucks_header") {
+                            AssetSectionHeader(
+                                title = "TRACTORS NEEDING SERVICE (${filteredTrucks.size})",
+                                hint = "Detected by diagnostic scan",
+                            )
+                        }
+                        items(items = filteredTrucks, key = { "ws_trk_${it.id}" }) { truck ->
+                            val minPart = TruckPartType.entries.minByOrNull { truck.partHealth(it) }
+                            val minHealth = minPart?.let { truck.partHealth(it) } ?: truck.overallCondition
+                            WorkshopRosterCard(
+                                unitCode = truck.unitCode,
+                                title = truck.name,
+                                subtitle = "${truck.tuningTier.label} · ${truck.axleConfig.storageKey} · ${truck.cablingPackage.shortLabel}",
+                                lowestHealthLabel = if (minHealth < 100 && minPart != null) {
+                                    "Lowest: ${minPart.label} ($minHealth%)"
+                                } else {
+                                    "Service Recommended"
+                                },
+                                overhaulCost = truck.serviceCostDollars,
+                                drawableRes = truck.drawableRes,
+                                livery = truck.livery,
+                                accent = truck.accentColor,
+                                tag = "workshop_asset_truck_${truck.id}",
+                                onClick = { onOpenAsset("truck:${truck.id}") },
+                            )
+                        }
+                    }
+
+                    if (filteredTrailers.isNotEmpty()) {
+                        item(key = "ws_trailers_header") {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            AssetSectionHeader(
+                                title = "TRAILERS NEEDING SERVICE (${filteredTrailers.size})",
+                                hint = "Detected by diagnostic scan",
+                            )
+                        }
+                        items(items = filteredTrailers, key = { "ws_trl_${it.id}" }) { trailer ->
+                            val minPart = TrailerPartType.entries.minByOrNull { trailer.partHealth(it) }
+                            val minHealth = minPart?.let { trailer.partHealth(it) } ?: trailer.overallCondition
+                            WorkshopRosterCard(
+                                unitCode = trailer.unitCode,
+                                title = trailer.name,
+                                subtitle = "${trailer.cargoMode.title} · DOT ${trailer.dotDaysRemaining}d",
+                                lowestHealthLabel = if (minHealth < 100 && minPart != null) {
+                                    "Lowest: ${minPart.label} ($minHealth%)"
+                                } else {
+                                    "DOT Inspection Due"
+                                },
+                                overhaulCost = trailer.serviceCostDollars,
+                                drawableRes = trailer.drawableRes,
+                                livery = trailer.livery,
+                                accent = trailer.accentColor,
+                                tag = "workshop_asset_trailer_${trailer.id}",
+                                onClick = { onOpenAsset("trailer:${trailer.id}") },
+                            )
+                        }
+                    }
                 }
             }
         }

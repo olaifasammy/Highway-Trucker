@@ -274,8 +274,8 @@ private fun StorageListView(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("storage_trailers_list"),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(key = "section_storage_trailers") {
                 AssetSectionHeader(
@@ -308,31 +308,30 @@ private fun StorageTrailerListRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .testTag("storage_trailer_${trailer.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = Color(0xFF12161E),
         border = BorderStroke(1.dp, PillBorder),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .width(98.dp)
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .width(54.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(Color(0xFF18202D), Color(0xFF0E131B)),
                         ),
                     )
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
@@ -344,17 +343,17 @@ private fun StorageTrailerListRow(
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     UnitCodeChip(code = trailer.unitCode, accent = trailer.accentColor)
                     Text(
                         text = trailer.name,
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp),
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -362,27 +361,17 @@ private fun StorageTrailerListRow(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = "${trailer.cargoMode.title} · ${trailer.capacityLabel}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     MicroStatusPill(
                         text = if (ownerTruck != null) {
                             "Pulled by ${ownerTruck.unitCode}"
                         } else {
-                            "Staged in Storage"
+                            "In Storage"
                         },
                         accent = ownerTruck?.accentColor ?: StoragePurple,
                         icon = if (ownerTruck != null) Icons.Rounded.Link else Icons.Rounded.Warehouse,
@@ -393,19 +382,19 @@ private fun StorageTrailerListRow(
                             imageVector = Icons.Rounded.Verified,
                             contentDescription = null,
                             tint = if (trailer.dotDaysRemaining <= 21) HighwayGold else Color(0xFF17B26A),
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Text(
                             text = "DOT ${trailer.dotDaysRemaining}d",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = if (trailer.dotDaysRemaining <= 21) HighwayGold else TextSecondary,
                         )
                     }
 
                     Text(
                         text = "${trailer.overallCondition}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = condColor,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -418,7 +407,7 @@ private fun StorageTrailerListRow(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = stringResource(id = R.string.cd_open_asset_settings),
                 tint = TextSecondary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }

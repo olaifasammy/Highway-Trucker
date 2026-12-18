@@ -333,21 +333,34 @@ fun FuelStorageScreen(
                                 }
                             }
 
-                            item(key = "fleet_fuel_header") {
-                                AssetSectionHeader(
-                                    title = "FLEET TRACTORS AT FUEL ISLAND (${uiState.trucks.size})",
-                                    hint = if (storage.dieselGallons >= 0.5f) "Drawing from HQ Tank" else "Retail Fallback",
-                                )
-                            }
-
-                            items(items = uiState.trucks, key = { "island_${it.id}" }) { truck ->
-                                FleetFuelIslandCard(
-                                    truck = truck,
-                                    attachedTrailer = uiState.trailerForTruck(truck),
-                                    storage = storage,
-                                    onRefuelTruck = { onRefuelTruck(truck.id) },
-                                    onTopUpOil = { onTopUpTruckOil(truck.id) },
-                                )
+                            item(key = "fuel_island_summary") {
+                                val trucksNeedingFuel = uiState.trucks.count { it.missingFuelGallons > 0.25f }
+                                val missingFleetGal = uiState.trucks.sumOf { it.missingFuelGallons.toDouble() }.toFloat()
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF12161E),
+                                    border = BorderStroke(1.dp, PillBorder),
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Text(
+                                            text = "HQ Fuel Island Status",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = if (trucksNeedingFuel == 0) {
+                                                "All ${uiState.trucks.size} fleet tractors are topped up. Individual truck refueling is available inside Garage."
+                                            } else {
+                                                "$trucksNeedingFuel of ${uiState.trucks.size} tractors need ${String.format(Locale.US, "%.0f", missingFleetGal)} gal total. Use Pump All above or refuel individual units in Garage."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
+                                            color = TextSecondary,
+                                        )
+                                    }
+                                }
                             }
                         }
 

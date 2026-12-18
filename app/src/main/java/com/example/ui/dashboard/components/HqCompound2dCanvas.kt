@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Garage
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -642,6 +643,11 @@ private fun DrawScope.drawRealisticHqBuildingRooftop(
             drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + bw * 0.20f, top + bh * 0.30f), Size(bw * 0.22f, bh * 0.40f), CornerRadius(1.5f * scale))
             drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + bw * 0.56f, top + bh * 0.30f), Size(bw * 0.22f, bh * 0.40f), CornerRadius(1.5f * scale))
         }
+
+        HqBuildingType.FREIGHT_DOCK -> {
+            drawTexturedBuildingRoof(pos, sz, Color(0xFF334155), RoofStyle.CONCRETE_TERRACE, scale, accentTrim = Color(0xFF38BDF8))
+            drawRoundRect(Color(0xFF38BDF8).copy(alpha = 0.25f), Offset(left + bw * 0.15f, top + bh * 0.25f), Size(bw * 0.70f, bh * 0.50f), CornerRadius(2.0f * scale))
+        }
     }
 
     if (isSelected) {
@@ -713,4 +719,5 @@ private fun hqBuildingIcon(type: HqBuildingType): ImageVector = when (type) {
     HqBuildingType.SERVICE_WORKSHOP -> Icons.Rounded.Build
     HqBuildingType.PARTS_WAREHOUSE -> Icons.Rounded.Inventory2
     HqBuildingType.FUEL_WASH_BAY -> Icons.Rounded.LocalGasStation
+    HqBuildingType.FREIGHT_DOCK -> Icons.Rounded.Business
 }

@@ -25,6 +25,7 @@ fun GarageScreen(
     uiState: GarageUiState,
     onSelectFilter: (GarageTruckFilter) -> Unit,
     onOpenTruck: (String) -> Unit,
+    onOpenTruckWorkshop: (String) -> Unit,
     onCloseDetail: () -> Unit,
     onSelectTruckTab: (TruckDetailTab) -> Unit,
     onSetTruckTrailer: (String, String?) -> Unit,
@@ -90,6 +91,7 @@ fun GarageScreen(
                         uiState = uiState,
                         onSelectFilter = onSelectFilter,
                         onOpenTruck = onOpenTruck,
+                        onOpenTruckWorkshop = onOpenTruckWorkshop,
                         onExit = onExit,
                     )
                 } else {
