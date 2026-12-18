@@ -249,6 +249,10 @@ fun WelcomeScreen(
         ) {
             HeadquartersReadySheetContent(
                 company = uiState.activeCompany,
+                onEnterDashboard = {
+                    onDismissHeadquarters()
+                    onOpenHeadquarters()
+                },
                 onRenameClick = onOpenCreateForRename,
                 onCloseClick = onDismissHeadquarters,
             )
@@ -743,6 +747,7 @@ private fun NightDispatchCard() {
 @Composable
 private fun HeadquartersReadySheetContent(
     company: CompanyProfile,
+    onEnterDashboard: () -> Unit,
     onRenameClick: () -> Unit,
     onCloseClick: () -> Unit,
 ) {
@@ -841,11 +846,11 @@ private fun HeadquartersReadySheetContent(
                 )
             }
             Button(
-                onClick = onCloseClick,
+                onClick = onEnterDashboard,
                 modifier = Modifier
                     .weight(1f)
                     .height(50.dp)
-                    .testTag("hq_sheet_close_button"),
+                    .testTag("hq_sheet_enter_button"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ElectricCyan,
@@ -853,7 +858,7 @@ private fun HeadquartersReadySheetContent(
                 ),
             ) {
                 Text(
-                    text = stringResource(id = R.string.hq_sheet_close),
+                    text = stringResource(id = R.string.hq_sheet_enter_dashboard),
                     fontWeight = FontWeight.Bold,
                 )
             }

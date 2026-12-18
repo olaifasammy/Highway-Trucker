@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                                 onCompanyNameChanged = { welcomeViewModel.onCompanyNameChanged(it) },
                                 onClearInput = { welcomeViewModel.onClearInput() },
                                 onSubmitCompany = { welcomeViewModel.onSubmitCompany() },
-                                onOpenHeadquarters = { welcomeViewModel.onOpenHeadquarters() },
+                                onOpenHeadquarters = { currentRoute = AppRoute.DASHBOARD },
                                 onDismissHeadquarters = { welcomeViewModel.onDismissHeadquarters() },
                                 onOpenCreateForRename = { welcomeViewModel.onOpenCreateForRename() },
                                 onDismissCreatedNotice = { welcomeViewModel.onDismissCreatedNotice() },
