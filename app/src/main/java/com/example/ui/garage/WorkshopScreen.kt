@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -483,6 +484,9 @@ private fun WorkshopRosterView(
                                 livery = truck.livery,
                                 accent = truck.accentColor,
                                 tag = "workshop_asset_truck_${truck.id}",
+                                chassisType = truck.chassisType,
+                                axleConfig = truck.axleConfig,
+                                aspectRatio = truck.aspectRatio,
                                 onClick = { onOpenAsset("truck:${truck.id}") },
                             )
                         }
@@ -535,6 +539,9 @@ private fun WorkshopRosterCard(
     accent: Color,
     tag: String,
     onClick: () -> Unit,
+    chassisType: TruckChassisType? = null,
+    axleConfig: AxleConfiguration = AxleConfiguration.AXLE_6X4,
+    aspectRatio: Float = 16f / 9f,
 ) {
     Surface(
         modifier = Modifier
@@ -553,7 +560,7 @@ private fun WorkshopRosterCard(
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .width(92.dp)
                     .height(52.dp)
@@ -566,13 +573,26 @@ private fun WorkshopRosterCard(
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(id = drawableRes),
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = livery.toColorFilter(),
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (chassisType != null) {
+                    val tH = minOf(maxHeight, maxWidth / aspectRatio)
+                    val tW = tH * aspectRatio
+                    TruckChassisSideView(
+                        chassisType = chassisType,
+                        drawableRes = drawableRes,
+                        contentDescription = title,
+                        livery = livery,
+                        axleConfig = axleConfig,
+                        modifier = Modifier.size(width = tW, height = tH),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = drawableRes),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = livery.toColorFilter(),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))

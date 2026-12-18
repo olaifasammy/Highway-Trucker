@@ -461,11 +461,12 @@ private fun OwnedTruckListRow(
                         val rigStart = ((bayW - totalW) / 2f).coerceAtLeast(0.dp)
                         val truckX = rigStart + (trailerW - overlap)
 
-                        Image(
-                            painter = painterResource(id = truck.drawableRes),
+                        TruckChassisSideView(
+                            chassisType = truck.chassisType,
+                            drawableRes = truck.drawableRes,
                             contentDescription = truck.name,
-                            contentScale = ContentScale.Fit,
-                            colorFilter = truck.livery.toColorFilter(),
+                            livery = truck.livery,
+                            axleConfig = truck.axleConfig,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .offset(x = truckX)
@@ -483,12 +484,19 @@ private fun OwnedTruckListRow(
                                 .testTag("garage_row_coupled_${truck.id}"),
                         )
                     } else {
-                        Image(
-                            painter = painterResource(id = truck.drawableRes),
+                        val maxThumbW = maxWidth
+                        val maxThumbH = maxHeight
+                        val tH = minOf(maxThumbH, maxThumbW / truck.aspectRatio)
+                        val tW = tH * truck.aspectRatio
+                        TruckChassisSideView(
+                            chassisType = truck.chassisType,
+                            drawableRes = truck.drawableRes,
                             contentDescription = truck.name,
-                            contentScale = ContentScale.Fit,
-                            colorFilter = truck.livery.toColorFilter(),
-                            modifier = Modifier.fillMaxSize(),
+                            livery = truck.livery,
+                            axleConfig = truck.axleConfig,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(width = tW, height = tH),
                         )
                     }
                 }

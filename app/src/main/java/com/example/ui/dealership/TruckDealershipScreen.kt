@@ -81,6 +81,7 @@ import com.example.ui.garage.SettingsGroupCard
 import com.example.ui.garage.SleeperPackage
 import com.example.ui.garage.StatusNoticeBanner
 import com.example.ui.garage.TruckCategory
+import com.example.ui.garage.TruckChassisSideView
 import com.example.ui.garage.TruckRegion
 import com.example.ui.garage.VehicleLivery
 import com.example.ui.theme.ElectricCyan
@@ -537,7 +538,7 @@ private fun ManufacturerStoreCard(
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .width(96.dp)
                     .height(54.dp)
@@ -550,12 +551,15 @@ private fun ManufacturerStoreCard(
                     .padding(horizontal = 5.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(id = maker.heroChassisType.drawableRes),
+                val tH = minOf(maxHeight, maxWidth / maker.heroChassisType.aspectRatio)
+                val tW = tH * maker.heroChassisType.aspectRatio
+                TruckChassisSideView(
+                    chassisType = maker.heroChassisType,
+                    drawableRes = maker.heroChassisType.drawableRes,
                     contentDescription = maker.name,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = maker.defaultLivery.toColorFilter(),
-                    modifier = Modifier.fillMaxSize(),
+                    livery = maker.defaultLivery,
+                    axleConfig = AxleConfiguration.AXLE_6X4,
+                    modifier = Modifier.size(width = tW, height = tH),
                 )
             }
 
@@ -651,7 +655,7 @@ private fun TruckListingCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .width(96.dp)
                         .height(54.dp)
@@ -664,12 +668,15 @@ private fun TruckListingCard(
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = painterResource(id = listing.drawableRes),
+                    val tH = minOf(maxHeight, maxWidth / listing.aspectRatio)
+                    val tW = tH * listing.aspectRatio
+                    TruckChassisSideView(
+                        chassisType = listing.chassisType,
+                        drawableRes = listing.drawableRes,
                         contentDescription = listing.name,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = listing.defaultLivery.toColorFilter(),
-                        modifier = Modifier.fillMaxSize(),
+                        livery = listing.defaultLivery,
+                        axleConfig = listing.defaultAxleConfig,
+                        modifier = Modifier.size(width = tW, height = tH),
                     )
                 }
 

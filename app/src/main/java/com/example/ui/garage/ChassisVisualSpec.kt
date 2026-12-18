@@ -1,5 +1,14 @@
 package com.example.ui.garage
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -12,6 +21,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HighwayGold
@@ -21,6 +32,7 @@ import kotlin.math.sin
 
 internal data class ChassisVisualSpec(
     val isCabover: Boolean,
+    val isTireFreeSprite: Boolean,
     val nativeRearAxles: Int, // 1 (4x2), 2 (6x4), 3 (8x4)
     val hasFactoryLowerSkirt: Boolean,
     val steerAxleX: Float,
@@ -57,113 +69,116 @@ internal data class ChassisVisualSpec(
 )
 
 internal fun TruckChassisType.visualSpec(): ChassisVisualSpec = when (this) {
-    // 560x272 (ratio 2.059), native tires: 0.117, 0.287, 0.844, r = 40.5px (0.149H)
+    // 720x328 (ratio 2.195), tire-free American aero long-hood sprite -> crisp vector steer + 6x2/6x4/8x4 axles
     TruckChassisType.AERO_SLEEPER -> ChassisVisualSpec(
         isCabover = false,
+        isTireFreeSprite = true,
         nativeRearAxles = 2,
         hasFactoryLowerSkirt = true,
-        steerAxleX = 0.844f,
-        rearPrimaryX = 0.117f,
-        rearTandemX = 0.287f,
-        rearTridemX = 0.382f,
-        tridemConversionCenters = Triple(0.088f, 0.236f, 0.382f),
-        tridemMaskEndX = 0.372f,
-        wheelRadiusRatio = 0.149f,
-        tankStartX = 0.392f,
-        tankEndX = 0.448f,
+        steerAxleX = 0.850f,
+        rearPrimaryX = 0.092f,
+        rearTandemX = 0.242f,
+        rearTridemX = 0.338f,
+        tridemConversionCenters = Triple(0.072f, 0.198f, 0.324f),
+        tridemMaskEndX = 0.365f,
+        wheelRadiusRatio = 0.145f,
+        tankStartX = 0.375f,
+        tankEndX = 0.445f,
         tankTopYRatio = 0.72f,
-        tankHeightRatio = 0.175f,
-        pogoMastX = 0.448f,
+        tankHeightRatio = 0.170f,
+        pogoMastX = 0.435f,
         pogoTopYRatio = 0.26f,
         pogoBottomYRatio = 0.68f,
-        deckCouplerX = 0.378f,
+        deckCouplerX = 0.355f,
         engineLeftX = 0.70f,
         engineRightX = 0.94f,
         engineTopYRatio = 0.46f,
         engineBottomYRatio = 0.77f,
         grilleX = 0.972f,
-        cabRoofBackX = 0.505f,
-        cabRoofFrontX = 0.72f,
+        cabRoofBackX = 0.495f,
+        cabRoofFrontX = 0.71f,
         cabRoofTopYRatio = 0.09f,
-        skirtStartX = 0.452f,
+        skirtStartX = 0.430f,
         skirtEndX = 0.755f,
         skirtTopYRatio = 0.715f,
         skirtBottomYRatio = 0.92f,
-        stackX = 0.470f,
+        stackX = 0.462f,
         stackTopYRatio = 0.055f,
         stackBottomYRatio = 0.68f,
     )
 
-    // 560x257 (ratio 2.179), native tires: 0.099, 0.263, 0.900, r = 40.0px (0.156H)
+    // 720x350 (ratio 2.057), tire-free American classic long-hood heavy hauler -> crisp vector axles
     TruckChassisType.HEAVY_HAULER -> ChassisVisualSpec(
         isCabover = false,
+        isTireFreeSprite = true,
         nativeRearAxles = 2,
         hasFactoryLowerSkirt = false,
-        steerAxleX = 0.900f,
-        rearPrimaryX = 0.099f,
-        rearTandemX = 0.263f,
-        rearTridemX = 0.374f,
-        tridemConversionCenters = Triple(0.082f, 0.228f, 0.374f),
-        tridemMaskEndX = 0.348f,
-        wheelRadiusRatio = 0.156f,
-        tankStartX = 0.422f,
+        steerAxleX = 0.885f,
+        rearPrimaryX = 0.092f,
+        rearTandemX = 0.242f,
+        rearTridemX = 0.336f,
+        tridemConversionCenters = Triple(0.074f, 0.198f, 0.322f),
+        tridemMaskEndX = 0.360f,
+        wheelRadiusRatio = 0.148f,
+        tankStartX = 0.405f,
         tankEndX = 0.595f,
-        tankTopYRatio = 0.725f,
+        tankTopYRatio = 0.720f,
         tankHeightRatio = 0.165f,
-        pogoMastX = 0.438f,
+        pogoMastX = 0.425f,
         pogoTopYRatio = 0.26f,
         pogoBottomYRatio = 0.68f,
-        deckCouplerX = 0.370f,
+        deckCouplerX = 0.355f,
         engineLeftX = 0.72f,
         engineRightX = 0.955f,
         engineTopYRatio = 0.41f,
         engineBottomYRatio = 0.74f,
         grilleX = 0.985f,
-        cabRoofBackX = 0.465f,
+        cabRoofBackX = 0.455f,
         cabRoofFrontX = 0.68f,
         cabRoofTopYRatio = 0.16f,
-        skirtStartX = 0.435f,
+        skirtStartX = 0.425f,
         skirtEndX = 0.785f,
         skirtTopYRatio = 0.73f,
         skirtBottomYRatio = 0.89f,
-        stackX = 0.614f,
+        stackX = 0.610f,
         stackTopYRatio = 0.015f,
         stackBottomYRatio = 0.68f,
     )
 
-    // 580x265 (ratio 2.189), native tridem tires: 0.090, 0.241, 0.391, 0.859, r = 41.0px (0.155H)
+    // 720x341 (ratio 2.111), tire-free American extreme tridem heavy tractor -> crisp vector tridem/tandem/lift
     TruckChassisType.US_EXTREME_TRIDEM -> ChassisVisualSpec(
         isCabover = false,
+        isTireFreeSprite = true,
         nativeRearAxles = 3,
         hasFactoryLowerSkirt = false,
-        steerAxleX = 0.859f,
-        rearPrimaryX = 0.090f,
-        rearTandemX = 0.241f,
-        rearTridemX = 0.391f,
-        tridemConversionCenters = Triple(0.090f, 0.241f, 0.391f),
-        tridemMaskEndX = 0.470f,
-        wheelRadiusRatio = 0.155f,
-        tankStartX = 0.502f,
+        steerAxleX = 0.858f,
+        rearPrimaryX = 0.088f,
+        rearTandemX = 0.238f,
+        rearTridemX = 0.352f,
+        tridemConversionCenters = Triple(0.078f, 0.214f, 0.350f),
+        tridemMaskEndX = 0.435f,
+        wheelRadiusRatio = 0.146f,
+        tankStartX = 0.492f,
         tankEndX = 0.602f,
         tankTopYRatio = 0.715f,
         tankHeightRatio = 0.165f,
-        pogoMastX = 0.482f,
+        pogoMastX = 0.515f,
         pogoTopYRatio = 0.23f,
         pogoBottomYRatio = 0.68f,
-        deckCouplerX = 0.415f,
+        deckCouplerX = 0.420f,
         engineLeftX = 0.71f,
         engineRightX = 0.93f,
         engineTopYRatio = 0.42f,
         engineBottomYRatio = 0.74f,
         grilleX = 0.958f,
-        cabRoofBackX = 0.510f,
-        cabRoofFrontX = 0.685f,
+        cabRoofBackX = 0.535f,
+        cabRoofFrontX = 0.705f,
         cabRoofTopYRatio = 0.11f,
-        skirtStartX = 0.498f,
+        skirtStartX = 0.495f,
         skirtEndX = 0.755f,
         skirtTopYRatio = 0.72f,
         skirtBottomYRatio = 0.88f,
-        stackX = 0.612f,
+        stackX = 0.618f,
         stackTopYRatio = 0.015f,
         stackBottomYRatio = 0.68f,
     )
@@ -171,6 +186,7 @@ internal fun TruckChassisType.visualSpec(): ChassisVisualSpec = when (this) {
     // 580x353 (ratio 1.643), native 4x2 tires: 0.146, 0.761, r = 49.5px (0.140H)
     TruckChassisType.EURO_AERO_CABOVER -> ChassisVisualSpec(
         isCabover = true,
+        isTireFreeSprite = false,
         nativeRearAxles = 1,
         hasFactoryLowerSkirt = true,
         steerAxleX = 0.761f,
@@ -208,6 +224,7 @@ internal fun TruckChassisType.visualSpec(): ChassisVisualSpec = when (this) {
     // 580x323 (ratio 1.796), native 4x2 tires: 0.172, 0.765, r = 45.0px (0.139H)
     TruckChassisType.EURO_SCANDI_V8 -> ChassisVisualSpec(
         isCabover = true,
+        isTireFreeSprite = false,
         nativeRearAxles = 1,
         hasFactoryLowerSkirt = true,
         steerAxleX = 0.765f,
@@ -245,6 +262,7 @@ internal fun TruckChassisType.visualSpec(): ChassisVisualSpec = when (this) {
     // 580x326 (ratio 1.779), native 6x4 tires: 0.109, 0.292, 0.715, r = 48.5px (0.149H)
     TruckChassisType.ASIA_HIGHWAY_CABOVER -> ChassisVisualSpec(
         isCabover = true,
+        isTireFreeSprite = false,
         nativeRearAxles = 2,
         hasFactoryLowerSkirt = false,
         steerAxleX = 0.715f,
@@ -367,6 +385,10 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
     liftedMode: Boolean = false,
     healthColor: Color? = null,
 ) {
+    val fenderStroke = (outerR * 0.20f).coerceIn(1.1f, 3.4f * density)
+    val fineStroke = (outerR * 0.06f).coerceIn(0.6f, 1.1f * density)
+    val lugDot = (outerR * 0.055f).coerceIn(0.45f, 1.0f * density)
+
     // Ground contact shadow when planted on asphalt
     if (!liftedMode) {
         drawOval(
@@ -386,13 +408,13 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
             color = Color(0xFF1E293B),
             topLeft = Offset(cx - bagW / 2f, cy - outerR - bagH * 0.85f),
             size = Size(bagW, bagH),
-            cornerRadius = CornerRadius(3.dp.toPx()),
+            cornerRadius = CornerRadius((outerR * 0.16f).coerceAtLeast(1f)),
         )
         drawLine(
             color = Color(0xFF94A3B8),
             start = Offset(cx - outerR * 0.85f, cy - outerR * 0.70f),
             end = Offset(cx, cy),
-            strokeWidth = 2.2.dp.toPx(),
+            strokeWidth = (outerR * 0.14f).coerceIn(0.9f, 2.2f * density),
             cap = StrokeCap.Round,
         )
     }
@@ -406,7 +428,7 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
             useCenter = false,
             topLeft = Offset(cx - outerR * 1.14f, cy - outerR * 1.14f),
             size = Size(outerR * 2.28f, outerR * 2.28f),
-            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+            style = Stroke(width = fenderStroke, cap = StrokeCap.Round),
         )
         drawArc(
             color = Color(0xFF64748B).copy(alpha = 0.5f),
@@ -415,7 +437,7 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
             useCenter = false,
             topLeft = Offset(cx - outerR * 1.16f, cy - outerR * 1.16f),
             size = Size(outerR * 2.32f, outerR * 2.32f),
-            style = Stroke(width = 0.9.dp.toPx()),
+            style = Stroke(width = fineStroke),
         )
     }
 
@@ -433,7 +455,7 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
         color = Color(0xFF334155).copy(alpha = 0.45f),
         radius = outerR * 0.82f,
         center = Offset(cx, cy),
-        style = Stroke(width = 1.dp.toPx()),
+        style = Stroke(width = fineStroke),
     )
 
     // 10-lug Alcoa polished aluminum wheel rim
@@ -453,13 +475,13 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
         radius = rimR * 0.72f,
         center = Offset(cx, cy),
     )
-    // 10-lug nut ring
+    // Lug nut ring
     val lugR = rimR * 0.54f
     for (i in 0 until 8) {
         val ang = (i * (2.0 * PI / 8.0)).toFloat()
         drawCircle(
             color = Color(0xFFCBD5E1),
-            radius = 0.9.dp.toPx(),
+            radius = lugDot,
             center = Offset(cx + cos(ang) * lugR, cy + sin(ang) * lugR),
         )
     }
@@ -473,8 +495,172 @@ internal fun DrawScope.drawRealisticAlcoaWheel(
         color = Color(0xFFE2E8F0).copy(alpha = 0.7f),
         radius = rimR * 0.30f,
         center = Offset(cx, cy),
-        style = Stroke(width = 0.8.dp.toPx()),
+        style = Stroke(width = fineStroke),
     )
+}
+
+/**
+ * Renders the crisp vector steer + active drive axle wheels (`6x2` Lift-Axle, `6x4` Tandem,
+ * or `8x4` Tridem) for tire-free chassis PNG sprites without any opaque cover boxes.
+ */
+internal fun DrawScope.drawTireFreeChassisBogies(
+    spec: ChassisVisualSpec,
+    truckLeft: Float,
+    truckW: Float,
+    truckH: Float,
+    floorY: Float,
+    axleConfig: AxleConfiguration,
+    tireHealthAccent: Color? = null,
+) {
+    val wheelR = truckH * spec.wheelRadiusRatio
+    val wheelCy = floorY - wheelR
+    val steerX = truckLeft + truckW * spec.steerAxleX
+
+    // Front Steer Axle Wheel
+    drawRealisticAlcoaWheel(
+        cx = steerX,
+        cy = wheelCy,
+        outerR = wheelR,
+        withQuarterFender = false,
+        liftedMode = false,
+        healthColor = tireHealthAccent,
+    )
+
+    // Rear Drive Bogie (6x2 / 6x4 / 8x4)
+    val railHeight = (wheelR * 0.22f).coerceAtLeast(1.5f)
+    val railY = wheelCy - wheelR * 0.56f
+    when (axleConfig) {
+        AxleConfiguration.AXLE_6X2 -> {
+            val x1 = truckLeft + truckW * spec.rearPrimaryX
+            val x2 = truckLeft + truckW * spec.rearTandemX
+            drawRect(
+                color = Color(0xFF1E293B),
+                topLeft = Offset(x1 - wheelR * 0.35f, railY),
+                size = Size((x2 - x1) + wheelR * 0.85f, railHeight),
+            )
+            drawRealisticAlcoaWheel(
+                cx = x1,
+                cy = wheelCy,
+                outerR = wheelR,
+                withQuarterFender = true,
+                liftedMode = false,
+                healthColor = tireHealthAccent,
+            )
+            drawRealisticAlcoaWheel(
+                cx = x2,
+                cy = wheelCy - wheelR * 0.26f,
+                outerR = wheelR * 0.86f,
+                withQuarterFender = false,
+                liftedMode = true,
+                healthColor = tireHealthAccent,
+            )
+        }
+
+        AxleConfiguration.AXLE_6X4 -> {
+            val x1 = truckLeft + truckW * spec.rearPrimaryX
+            val x2 = truckLeft + truckW * spec.rearTandemX
+            drawRect(
+                color = Color(0xFF1E293B),
+                topLeft = Offset(x1 - wheelR * 0.35f, railY),
+                size = Size((x2 - x1) + wheelR * 0.85f, railHeight),
+            )
+            drawLine(
+                color = Color(0xFF475569),
+                start = Offset(x1, wheelCy - wheelR * 0.28f),
+                end = Offset(x2, wheelCy - wheelR * 0.28f),
+                strokeWidth = (wheelR * 0.16f).coerceAtLeast(1.2f),
+                cap = StrokeCap.Round,
+            )
+            drawRealisticAlcoaWheel(
+                cx = x1,
+                cy = wheelCy,
+                outerR = wheelR,
+                withQuarterFender = true,
+                liftedMode = false,
+                healthColor = tireHealthAccent,
+            )
+            drawRealisticAlcoaWheel(
+                cx = x2,
+                cy = wheelCy,
+                outerR = wheelR,
+                withQuarterFender = true,
+                liftedMode = false,
+                healthColor = tireHealthAccent,
+            )
+        }
+
+        AxleConfiguration.AXLE_8X4 -> {
+            val (c1, c2, c3) = spec.tridemConversionCenters
+            val wx1 = truckLeft + truckW * c1
+            val wx2 = truckLeft + truckW * c2
+            val wx3 = truckLeft + truckW * c3
+            val triR = wheelR * 0.94f
+            val triCy = floorY - triR
+            drawRect(
+                color = Color(0xFF1E293B),
+                topLeft = Offset(wx1 - triR * 0.30f, railY),
+                size = Size((wx3 - wx1) + triR * 0.70f, railHeight),
+            )
+            drawLine(
+                color = Color(0xFF475569),
+                start = Offset(wx1, triCy - triR * 0.32f),
+                end = Offset(wx3, triCy - triR * 0.32f),
+                strokeWidth = (triR * 0.18f).coerceAtLeast(1.4f),
+                cap = StrokeCap.Round,
+            )
+            listOf(wx1, wx2, wx3).forEach { wx ->
+                drawRealisticAlcoaWheel(
+                    cx = wx,
+                    cy = triCy,
+                    outerR = triR,
+                    withQuarterFender = true,
+                    liftedMode = false,
+                    healthColor = tireHealthAccent,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reusable side-profile truck renderer pairing the painted chassis sprite with crisp
+ * vector steer + drive wheels/axles for tire-free American chassis artwork across
+ * thumbnails, listings, showroom cards, and auctions.
+ */
+@Composable
+internal fun TruckChassisSideView(
+    chassisType: TruckChassisType,
+    @DrawableRes drawableRes: Int,
+    contentDescription: String,
+    livery: VehicleLivery,
+    axleConfig: AxleConfiguration,
+    modifier: Modifier = Modifier,
+    spriteAlpha: Float = 1f,
+) {
+    val spec = remember(chassisType) { chassisType.visualSpec() }
+    Box(modifier = modifier) {
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.FillBounds,
+            colorFilter = livery.toColorFilter(),
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(spriteAlpha),
+        )
+        if (spec.isTireFreeSprite) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawTireFreeChassisBogies(
+                    spec = spec,
+                    truckLeft = 0f,
+                    truckW = size.width,
+                    truckH = size.height,
+                    floorY = size.height,
+                    axleConfig = axleConfig,
+                )
+            }
+        }
+    }
 }
 
 internal fun DrawScope.drawBrushedSaddleTank(

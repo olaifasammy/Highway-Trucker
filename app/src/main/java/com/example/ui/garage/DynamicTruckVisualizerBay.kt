@@ -323,170 +323,163 @@ internal fun DynamicTruckVisualizerBay(
                     null
                 }
 
-                val primaryX = truckLeft + truckWpx * spec.rearPrimaryX
-                val tandemX = truckLeft + truckWpx * spec.rearTandemX
-                val tridemX = truckLeft + truckWpx * spec.rearTridemX
+                if (spec.isTireFreeSprite) {
+                    drawTireFreeChassisBogies(
+                        spec = spec,
+                        truckLeft = truckLeft,
+                        truckW = truckWpx,
+                        truckH = truckHpx,
+                        floorY = floorY,
+                        axleConfig = axleConfig,
+                        tireHealthAccent = tireHealthAccent,
+                    )
+                } else {
+                    val tandemX = truckLeft + truckWpx * spec.rearTandemX
+                    val tridemX = truckLeft + truckWpx * spec.rearTridemX
 
-                when (axleConfig) {
-                    AxleConfiguration.AXLE_6X2 -> {
-                        if (spec.nativeRearAxles == 1) {
-                            // Euro 4x2: keep rear drive axle; recess skirt & add raised lift-axle tag wheel
-                            val liftX = truckLeft + truckWpx * (spec.rearTandemX - 0.012f)
-                            val liftR = wheelR * 0.84f
-                            val liftCy = wheelCy - wheelR * 0.28f
-                            drawWheelWellRecess(cx = liftX, cy = liftCy, outerR = liftR)
-                            drawRealisticAlcoaWheel(
-                                cx = liftX,
-                                cy = liftCy,
-                                outerR = liftR,
-                                withQuarterFender = true,
-                                liftedMode = true,
-                                healthColor = tireHealthAccent,
-                            )
-                        } else if (spec.nativeRearAxles == 2) {
-                            // Native 6x4: fully mask the native forward drive tire & draw lifted tag wheel
-                            drawChassisFrameBayMask(
-                                maskLeft = tandemX - wheelR * 1.12f,
-                                maskRight = tandemX + wheelR * 1.12f,
-                                wheelCy = wheelCy,
-                                wheelR = wheelR,
-                                floorY = floorY,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = tandemX,
-                                cy = wheelCy - wheelR * 0.28f,
-                                outerR = wheelR * 0.84f,
-                                withQuarterFender = false,
-                                liftedMode = true,
-                                healthColor = tireHealthAccent,
-                            )
-                        } else {
-                            // Native 8x4 Tridem converted to 6x2: mask middle + forward tires, render lifted tag
-                            drawChassisFrameBayMask(
-                                maskLeft = tandemX - wheelR * 1.06f,
-                                maskRight = tridemX + wheelR * 1.06f,
-                                wheelCy = wheelCy,
-                                wheelR = wheelR,
-                                floorY = floorY,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = tandemX,
-                                cy = wheelCy - wheelR * 0.28f,
-                                outerR = wheelR * 0.84f,
-                                withQuarterFender = false,
-                                liftedMode = true,
-                                healthColor = tireHealthAccent,
-                            )
+                    when (axleConfig) {
+                        AxleConfiguration.AXLE_6X2 -> {
+                            if (spec.nativeRearAxles == 1) {
+                                // Euro 4x2: keep rear drive axle; recess skirt & add raised lift-axle tag wheel
+                                val liftX = truckLeft + truckWpx * (spec.rearTandemX - 0.012f)
+                                val liftR = wheelR * 0.84f
+                                val liftCy = wheelCy - wheelR * 0.28f
+                                drawWheelWellRecess(cx = liftX, cy = liftCy, outerR = liftR)
+                                drawRealisticAlcoaWheel(
+                                    cx = liftX,
+                                    cy = liftCy,
+                                    outerR = liftR,
+                                    withQuarterFender = true,
+                                    liftedMode = true,
+                                    healthColor = tireHealthAccent,
+                                )
+                            } else if (spec.nativeRearAxles == 2) {
+                                // Native 6x4: fully mask the native forward drive tire & draw lifted tag wheel
+                                drawChassisFrameBayMask(
+                                    maskLeft = tandemX - wheelR * 1.12f,
+                                    maskRight = tandemX + wheelR * 1.12f,
+                                    wheelCy = wheelCy,
+                                    wheelR = wheelR,
+                                    floorY = floorY,
+                                )
+                                drawRealisticAlcoaWheel(
+                                    cx = tandemX,
+                                    cy = wheelCy - wheelR * 0.28f,
+                                    outerR = wheelR * 0.84f,
+                                    withQuarterFender = false,
+                                    liftedMode = true,
+                                    healthColor = tireHealthAccent,
+                                )
+                            } else {
+                                // Native 8x4 converted to 6x2: mask middle + forward tires, render lifted tag
+                                drawChassisFrameBayMask(
+                                    maskLeft = tandemX - wheelR * 1.06f,
+                                    maskRight = tridemX + wheelR * 1.06f,
+                                    wheelCy = wheelCy,
+                                    wheelR = wheelR,
+                                    floorY = floorY,
+                                )
+                                drawRealisticAlcoaWheel(
+                                    cx = tandemX,
+                                    cy = wheelCy - wheelR * 0.28f,
+                                    outerR = wheelR * 0.84f,
+                                    withQuarterFender = false,
+                                    liftedMode = true,
+                                    healthColor = tireHealthAccent,
+                                )
+                            }
                         }
-                    }
 
-                    AxleConfiguration.AXLE_6X4 -> {
-                        if (spec.nativeRearAxles == 1) {
-                            // Euro 4x2 -> 6x4: carve dark wheel-well arch into skirt & fit matching drive wheel
-                            drawWheelWellRecess(cx = tandemX, cy = wheelCy, outerR = wheelR)
-                            drawRealisticAlcoaWheel(
-                                cx = tandemX,
-                                cy = wheelCy,
-                                outerR = wheelR,
-                                withQuarterFender = true,
-                                liftedMode = false,
-                                healthColor = tireHealthAccent,
-                            )
-                        } else if (spec.nativeRearAxles == 3) {
-                            // Native 8x4 -> 6x4: cleanly mask out 3rd tridem wheel & draw frame rail
-                            drawChassisFrameBayMask(
-                                maskLeft = tridemX - wheelR * 1.06f,
-                                maskRight = tridemX + wheelR * 1.08f,
-                                wheelCy = wheelCy,
-                                wheelR = wheelR,
-                                floorY = floorY,
-                            )
+                        AxleConfiguration.AXLE_6X4 -> {
+                            if (spec.nativeRearAxles == 1) {
+                                // Euro 4x2 -> 6x4: carve dark wheel-well arch into skirt & fit matching drive wheel
+                                drawWheelWellRecess(cx = tandemX, cy = wheelCy, outerR = wheelR)
+                                drawRealisticAlcoaWheel(
+                                    cx = tandemX,
+                                    cy = wheelCy,
+                                    outerR = wheelR,
+                                    withQuarterFender = true,
+                                    liftedMode = false,
+                                    healthColor = tireHealthAccent,
+                                )
+                            } else if (spec.nativeRearAxles == 3) {
+                                drawChassisFrameBayMask(
+                                    maskLeft = tridemX - wheelR * 1.06f,
+                                    maskRight = tridemX + wheelR * 1.08f,
+                                    wheelCy = wheelCy,
+                                    wheelR = wheelR,
+                                    floorY = floorY,
+                                )
+                            }
                         }
-                        // Native 6x4 trucks keep their photorealistic sprite tandem wheels untouched
-                    }
 
-                    AxleConfiguration.AXLE_8X4 -> {
-                        if (spec.nativeRearAxles == 1) {
-                            // Euro 4x2 -> 8x4: keep native rear drive + carve arches & fit tandem + compact pusher
-                            val (x1, x2, x3) = spec.tridemConversionCenters
-                            val wx1 = truckLeft + truckWpx * x1
-                            val wx2 = truckLeft + truckWpx * x2
-                            val wx3 = truckLeft + truckWpx * x3
-                            val pusherR = wheelR * 0.88f
-                            drawWheelWellRecess(cx = wx2, cy = wheelCy, outerR = wheelR)
-                            drawWheelWellRecess(cx = wx3, cy = floorY - pusherR, outerR = pusherR)
-                            drawLine(
-                                color = Color(0xFF334155),
-                                start = Offset(wx1, wheelCy - wheelR * 0.34f),
-                                end = Offset(wx3, wheelCy - wheelR * 0.34f),
-                                strokeWidth = 3.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = wx2,
-                                cy = wheelCy,
-                                outerR = wheelR,
-                                withQuarterFender = true,
-                                healthColor = tireHealthAccent,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = wx3,
-                                cy = floorY - pusherR,
-                                outerR = pusherR,
-                                withQuarterFender = true,
-                                healthColor = tireHealthAccent,
-                            )
-                        } else if (spec.nativeRearAxles == 2) {
-                            // Native 6x4 -> 8x4: mask native 2-wheel bogie bay cleanly & draw 3 evenly spaced tridem Alcoas
-                            val (x1, x2, x3) = spec.tridemConversionCenters
-                            val wx1 = truckLeft + truckWpx * x1
-                            val wx2 = truckLeft + truckWpx * x2
-                            val wx3 = truckLeft + truckWpx * x3
-                            val triR = wheelR * 0.94f
-                            val triCy = floorY - triR
-                            val maskLeft = (wx1 - triR * 1.12f).coerceAtLeast(truckLeft + 2.dp.toPx())
-                            val maskRight = maxOf(
-                                truckLeft + truckWpx * spec.tridemMaskEndX,
-                                wx3 + triR * 1.06f,
-                            )
-                            drawChassisFrameBayMask(
-                                maskLeft = maskLeft,
-                                maskRight = maskRight,
-                                wheelCy = wheelCy,
-                                wheelR = wheelR,
-                                floorY = floorY,
-                            )
-                            // Heavy-duty tandem-to-tridem equalizer load beam
-                            drawLine(
-                                color = Color(0xFF475569),
-                                start = Offset(wx1, triCy - triR * 0.35f),
-                                end = Offset(wx3, triCy - triR * 0.35f),
-                                strokeWidth = 3.2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = wx1,
-                                cy = triCy,
-                                outerR = triR,
-                                withQuarterFender = true,
-                                healthColor = tireHealthAccent,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = wx2,
-                                cy = triCy,
-                                outerR = triR,
-                                withQuarterFender = true,
-                                healthColor = tireHealthAccent,
-                            )
-                            drawRealisticAlcoaWheel(
-                                cx = wx3,
-                                cy = triCy,
-                                outerR = triR,
-                                withQuarterFender = true,
-                                healthColor = tireHealthAccent,
-                            )
+                        AxleConfiguration.AXLE_8X4 -> {
+                            if (spec.nativeRearAxles == 1) {
+                                val (x1, x2, x3) = spec.tridemConversionCenters
+                                val wx1 = truckLeft + truckWpx * x1
+                                val wx2 = truckLeft + truckWpx * x2
+                                val wx3 = truckLeft + truckWpx * x3
+                                val pusherR = wheelR * 0.88f
+                                drawWheelWellRecess(cx = wx2, cy = wheelCy, outerR = wheelR)
+                                drawWheelWellRecess(cx = wx3, cy = floorY - pusherR, outerR = pusherR)
+                                drawLine(
+                                    color = Color(0xFF334155),
+                                    start = Offset(wx1, wheelCy - wheelR * 0.34f),
+                                    end = Offset(wx3, wheelCy - wheelR * 0.34f),
+                                    strokeWidth = 3.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                                drawRealisticAlcoaWheel(
+                                    cx = wx2,
+                                    cy = wheelCy,
+                                    outerR = wheelR,
+                                    withQuarterFender = true,
+                                    healthColor = tireHealthAccent,
+                                )
+                                drawRealisticAlcoaWheel(
+                                    cx = wx3,
+                                    cy = floorY - pusherR,
+                                    outerR = pusherR,
+                                    withQuarterFender = true,
+                                    healthColor = tireHealthAccent,
+                                )
+                            } else if (spec.nativeRearAxles == 2) {
+                                val (x1, x2, x3) = spec.tridemConversionCenters
+                                val wx1 = truckLeft + truckWpx * x1
+                                val wx2 = truckLeft + truckWpx * x2
+                                val wx3 = truckLeft + truckWpx * x3
+                                val triR = wheelR * 0.94f
+                                val triCy = floorY - triR
+                                val maskLeft = (wx1 - triR * 1.12f).coerceAtLeast(truckLeft + 2.dp.toPx())
+                                val maskRight = maxOf(
+                                    truckLeft + truckWpx * spec.tridemMaskEndX,
+                                    wx3 + triR * 1.06f,
+                                )
+                                drawChassisFrameBayMask(
+                                    maskLeft = maskLeft,
+                                    maskRight = maskRight,
+                                    wheelCy = wheelCy,
+                                    wheelR = wheelR,
+                                    floorY = floorY,
+                                )
+                                drawLine(
+                                    color = Color(0xFF475569),
+                                    start = Offset(wx1, triCy - triR * 0.35f),
+                                    end = Offset(wx3, triCy - triR * 0.35f),
+                                    strokeWidth = 3.2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                                listOf(wx1, wx2, wx3).forEach { wx ->
+                                    drawRealisticAlcoaWheel(
+                                        cx = wx,
+                                        cy = triCy,
+                                        outerR = triR,
+                                        withQuarterFender = true,
+                                        healthColor = tireHealthAccent,
+                                    )
+                                }
+                            }
                         }
-                        // Native 8x4 Western Star Tridem keeps its photorealistic sprite tridem untouched
                     }
                 }
             }

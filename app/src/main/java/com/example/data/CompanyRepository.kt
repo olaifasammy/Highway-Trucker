@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -17,14 +18,26 @@ data class CompanyProfile(
     val day: Int = 1,
     val capitalDollars: Int = 50_000,
     val rigCount: Int = 1,
+    val governorCapMph: Int = 70,
+    val serviceAlertThresholdPct: Int = 75,
+    val fuelSurchargePassThrough: Boolean = true,
+    val dotComplianceMode: String = "STRICT",
 )
 
 interface CompanyRepository {
     val activeCompany: Flow<CompanyProfile?>
     suspend fun createCompany(rawName: String): CompanyProfile
+    suspend fun renameCompany(rawName: String): Boolean
+    suspend fun updatePolicies(
+        governorCapMph: Int,
+        serviceAlertThresholdPct: Int,
+        fuelSurchargePassThrough: Boolean,
+        dotComplianceMode: String,
+    )
     suspend fun spendCapital(amountDollars: Int): Boolean
     suspend fun creditCapital(amountDollars: Int)
     suspend fun purchaseAsset(costDollars: Int, rigDelta: Int): Boolean
+    suspend fun advanceDay(): Int
     suspend fun clearCompany()
 }
 
@@ -42,12 +55,20 @@ class DataStoreCompanyRepository(
             val day = prefs[KEY_COMPANY_DAY] ?: 1
             val capital = prefs[KEY_COMPANY_CAPITAL] ?: 50_000
             val rigs = prefs[KEY_COMPANY_RIGS] ?: 1
+            val govCap = (prefs[KEY_POLICY_GOV_MPH] ?: 70).coerceIn(60, 75)
+            val serviceThresh = (prefs[KEY_POLICY_SERVICE_PCT] ?: 75).coerceIn(50, 90)
+            val fuelPass = prefs[KEY_POLICY_FUEL_SURCHARGE] ?: true
+            val dotMode = prefs[KEY_POLICY_DOT_MODE]?.takeIf { it == "STRICT" || it == "STANDARD" } ?: "STRICT"
             CompanyProfile(
                 name = name,
                 initials = computeCompanyInitials(name),
                 day = day,
                 capitalDollars = capital,
                 rigCount = rigs,
+                governorCapMph = govCap,
+                serviceAlertThresholdPct = serviceThresh,
+                fuelSurchargePassThrough = fuelPass,
+                dotComplianceMode = dotMode,
             )
         }
 
@@ -65,8 +86,35 @@ class DataStoreCompanyRepository(
             prefs[KEY_COMPANY_DAY] = profile.day
             prefs[KEY_COMPANY_CAPITAL] = profile.capitalDollars
             prefs[KEY_COMPANY_RIGS] = profile.rigCount
+            prefs[KEY_POLICY_GOV_MPH] = profile.governorCapMph
+            prefs[KEY_POLICY_SERVICE_PCT] = profile.serviceAlertThresholdPct
+            prefs[KEY_POLICY_FUEL_SURCHARGE] = profile.fuelSurchargePassThrough
+            prefs[KEY_POLICY_DOT_MODE] = profile.dotComplianceMode
         }
         return profile
+    }
+
+    override suspend fun renameCompany(rawName: String): Boolean {
+        val normalized = normalizeCompanyName(rawName)
+        if (normalized.length < 2) return false
+        context.companyDataStore.edit { prefs ->
+            prefs[KEY_COMPANY_NAME] = normalized
+        }
+        return true
+    }
+
+    override suspend fun updatePolicies(
+        governorCapMph: Int,
+        serviceAlertThresholdPct: Int,
+        fuelSurchargePassThrough: Boolean,
+        dotComplianceMode: String,
+    ) {
+        context.companyDataStore.edit { prefs ->
+            prefs[KEY_POLICY_GOV_MPH] = governorCapMph.coerceIn(60, 75)
+            prefs[KEY_POLICY_SERVICE_PCT] = serviceAlertThresholdPct.coerceIn(50, 90)
+            prefs[KEY_POLICY_FUEL_SURCHARGE] = fuelSurchargePassThrough
+            prefs[KEY_POLICY_DOT_MODE] = if (dotComplianceMode == "STANDARD") "STANDARD" else "STRICT"
+        }
     }
 
     override suspend fun spendCapital(amountDollars: Int): Boolean =
@@ -97,6 +145,16 @@ class DataStoreCompanyRepository(
         return approved
     }
 
+    override suspend fun advanceDay(): Int {
+        var newDay = 1
+        context.companyDataStore.edit { prefs ->
+            val current = prefs[KEY_COMPANY_DAY] ?: 1
+            newDay = current + 1
+            prefs[KEY_COMPANY_DAY] = newDay
+        }
+        return newDay
+    }
+
     override suspend fun clearCompany() {
         context.companyDataStore.edit { prefs ->
             prefs.clear()
@@ -108,6 +166,10 @@ class DataStoreCompanyRepository(
         private val KEY_COMPANY_DAY = intPreferencesKey("company_day")
         private val KEY_COMPANY_CAPITAL = intPreferencesKey("company_capital")
         private val KEY_COMPANY_RIGS = intPreferencesKey("company_rigs")
+        private val KEY_POLICY_GOV_MPH = intPreferencesKey("policy_governor_cap_mph")
+        private val KEY_POLICY_SERVICE_PCT = intPreferencesKey("policy_service_threshold_pct")
+        private val KEY_POLICY_FUEL_SURCHARGE = booleanPreferencesKey("policy_fuel_surcharge")
+        private val KEY_POLICY_DOT_MODE = stringPreferencesKey("policy_dot_mode")
 
         fun normalizeCompanyName(raw: String): String =
             raw.trim().replace(Regex("\\s+"), " ")

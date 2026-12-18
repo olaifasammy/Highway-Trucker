@@ -42,6 +42,7 @@ data class PersistedGarageState(
     val trucks: List<GarageTruck> = defaultGarageTrucks(),
     val trailers: List<GarageTrailer> = defaultGarageTrailers(),
     val fuelStorage: FuelStorageState = FuelStorageState(),
+    val sparePartsInventory: Map<String, Int> = emptyMap(),
 )
 
 interface GarageRepository {
@@ -50,6 +51,12 @@ interface GarageRepository {
     suspend fun saveTrailers(trailers: List<GarageTrailer>)
     suspend fun saveFuelStorage(fuelStorage: FuelStorageState)
     suspend fun saveFleetAndFuel(trucks: List<GarageTruck>, fuelStorage: FuelStorageState)
+    suspend fun saveSpareParts(inventory: Map<String, Int>)
+    suspend fun saveTrucksTrailersAndParts(
+        trucks: List<GarageTruck>,
+        trailers: List<GarageTrailer>,
+        sparePartsInventory: Map<String, Int>,
+    )
     suspend fun addPurchasedTruck(truck: GarageTruck)
     suspend fun addPurchasedTrailer(trailer: GarageTrailer)
 }
@@ -67,10 +74,12 @@ class DataStoreGarageRepository(
             val trucks = prefs[KEY_TRUCKS_JSON]?.let(::decodeTrucks) ?: defaultGarageTrucks()
             val trailers = prefs[KEY_TRAILERS_JSON]?.let(::decodeTrailers) ?: defaultGarageTrailers()
             val fuelStorage = prefs[KEY_FUEL_STORAGE_JSON]?.let(::decodeFuelStorage) ?: FuelStorageState()
+            val spareParts = prefs[KEY_SPARE_PARTS_JSON]?.let(::decodeSpareParts) ?: emptyMap()
             PersistedGarageState(
                 trucks = trucks.ifEmpty { defaultGarageTrucks() },
                 trailers = trailers.ifEmpty { defaultGarageTrailers() },
                 fuelStorage = fuelStorage,
+                sparePartsInventory = spareParts,
             )
         }
 
@@ -96,6 +105,24 @@ class DataStoreGarageRepository(
         context.garageDataStore.edit { prefs ->
             prefs[KEY_TRUCKS_JSON] = encodeTrucks(trucks)
             prefs[KEY_FUEL_STORAGE_JSON] = encodeFuelStorage(fuelStorage)
+        }
+    }
+
+    override suspend fun saveSpareParts(inventory: Map<String, Int>) {
+        context.garageDataStore.edit { prefs ->
+            prefs[KEY_SPARE_PARTS_JSON] = encodeSpareParts(inventory)
+        }
+    }
+
+    override suspend fun saveTrucksTrailersAndParts(
+        trucks: List<GarageTruck>,
+        trailers: List<GarageTrailer>,
+        sparePartsInventory: Map<String, Int>,
+    ) {
+        context.garageDataStore.edit { prefs ->
+            prefs[KEY_TRUCKS_JSON] = encodeTrucks(trucks)
+            prefs[KEY_TRAILERS_JSON] = encodeTrailers(trailers)
+            prefs[KEY_SPARE_PARTS_JSON] = encodeSpareParts(sparePartsInventory)
         }
     }
 
@@ -497,9 +524,27 @@ class DataStoreGarageRepository(
         )
     }.getOrNull()
 
+    private fun encodeSpareParts(inventory: Map<String, Int>): String =
+        JSONObject().apply {
+            inventory.filterValues { it > 0 }.forEach { (k, v) -> put(k, v) }
+        }.toString()
+
+    private fun decodeSpareParts(raw: String): Map<String, Int>? = runCatching {
+        val obj = JSONObject(raw)
+        buildMap {
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val qty = obj.optInt(key, 0)
+                if (qty > 0) put(key, qty)
+            }
+        }
+    }.getOrNull()
+
     companion object {
         private val KEY_TRUCKS_JSON = stringPreferencesKey("owned_trucks_json")
         private val KEY_TRAILERS_JSON = stringPreferencesKey("owned_trailers_json")
         private val KEY_FUEL_STORAGE_JSON = stringPreferencesKey("fuel_storage_json")
+        private val KEY_SPARE_PARTS_JSON = stringPreferencesKey("spare_parts_inventory_json")
     }
 }

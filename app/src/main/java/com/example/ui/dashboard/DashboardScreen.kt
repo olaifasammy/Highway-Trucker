@@ -30,8 +30,14 @@ import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Domain
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -90,6 +96,10 @@ fun DashboardScreen(
     onDismissSelection: () -> Unit,
     onNavigateBackToWelcome: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSpareParts: () -> Unit = {},
+    onOpenCompanyOffice: () -> Unit = {},
+    onAdvanceGameDay: () -> Unit = {},
+    onDismissDaySettlement: () -> Unit = {},
 ) {
     BackHandler {
         when {
@@ -121,11 +131,13 @@ fun DashboardScreen(
                             buildings = uiState.cityBuildings,
                             selectedBuilding = selectedCity,
                             cameraResetTick = uiState.cameraResetTick,
+                            activeDispatchCount = uiState.activeDispatchCount,
                             onBuildingClick = { building ->
                                 when (building.type) {
                                     CityBuildingType.DEALERSHIP -> onOpenTruckDealership()
                                     CityBuildingType.TRAILER_MARKET -> onOpenTrailerMarket()
                                     CityBuildingType.FUEL_DEPOT -> onOpenFuelTerminal()
+                                    CityBuildingType.SPARE_PARTS -> onOpenSpareParts()
                                     CityBuildingType.CITY_HALL -> onOpenCityHall()
                                     CityBuildingType.FREIGHT_PORT -> onOpenHarbor()
                                     CityBuildingType.GOVERNMENT -> onOpenGovernment()
@@ -144,13 +156,12 @@ fun DashboardScreen(
                             cameraResetTick = uiState.cameraResetTick,
                             onBuildingClick = { building ->
                                 when (building.type) {
-                                    HqBuildingType.HEAVY_GARAGE -> onOpenGarage()
+                                    HqBuildingType.HEAVY_GARAGE, HqBuildingType.OUTSIDE_GARAGES -> onOpenGarage()
                                     HqBuildingType.PARTS_WAREHOUSE -> onOpenStorage()
                                     HqBuildingType.SERVICE_WORKSHOP -> onOpenWorkshop()
                                     HqBuildingType.FUEL_WASH_BAY -> onOpenFuelStorage()
-                                    HqBuildingType.DISPATCH_OFFICE -> onOpenDispatch()
-                                    HqBuildingType.FREIGHT_DOCK -> onOpenFreightDock()
-                                    else -> onSelectHqBuilding(building)
+                                    HqBuildingType.COMPANY_OFFICE -> onOpenCompanyOffice()
+                                    HqBuildingType.DISPATCH_TERMINAL -> onOpenDispatch()
                                 }
                             },
                         )
@@ -186,7 +197,37 @@ fun DashboardScreen(
                     )
                 }
             }
+
+            // Floating Bottom Command Dock (Quick View Switcher, Dispatch Center, End Shift Day Advance)
+            BottomCommandDock(
+                viewMode = uiState.viewMode,
+                day = uiState.company.day,
+                queuedJobsCount = uiState.queuedJobsCount,
+                activeDispatchCount = uiState.activeDispatchCount,
+                onToggleViewMode = {
+                    val target = if (uiState.viewMode == DashboardViewMode.CITY_MAP) {
+                        DashboardViewMode.HQ_COMPOUND
+                    } else {
+                        DashboardViewMode.CITY_MAP
+                    }
+                    onSelectViewMode(target)
+                },
+                onOpenDispatch = onOpenDispatch,
+                onAdvanceGameDay = onAdvanceGameDay,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            )
         }
+    }
+
+    // Daily Shift P&L Settlement Modal
+    uiState.lastDaySettlement?.let { summary ->
+        DaySettlementOverlay(
+            summary = summary,
+            onDismiss = onDismissDaySettlement,
+        )
     }
 
     // Building Inspector Sheet when any City or HQ building is tapped
@@ -472,3 +513,260 @@ private fun StructureInspectorSheet(
         }
     }
 }
+
+@Composable
+private fun BottomCommandDock(
+    viewMode: DashboardViewMode,
+    day: Int,
+    queuedJobsCount: Int,
+    activeDispatchCount: Int,
+    onToggleViewMode: () -> Unit,
+    onOpenDispatch: () -> Unit,
+    onAdvanceGameDay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.widthIn(max = 520.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xEB111621),
+        border = BorderStroke(1.dp, PillBorder),
+        shadowElevation = 10.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Switch City Map / HQ Compound
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onToggleViewMode)
+                    .testTag("hud_view_mode_toggle"),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF1A2233),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = if (viewMode == DashboardViewMode.CITY_MAP) Icons.Rounded.Domain else Icons.Rounded.Map,
+                        contentDescription = if (viewMode == DashboardViewMode.CITY_MAP) "Enter HQ Compound" else "View City Map",
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (viewMode == DashboardViewMode.CITY_MAP) "HQ Yard" else "City Map",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Direct Dispatch Center Shortcut
+            Surface(
+                modifier = Modifier
+                    .weight(1.25f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenDispatch)
+                    .testTag("hud_dispatch_button"),
+                shape = RoundedCornerShape(18.dp),
+                color = HighwayGold,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalShipping,
+                        contentDescription = "Open Dispatch Control",
+                        tint = Color.Black,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val badge = when {
+                        activeDispatchCount > 0 && queuedJobsCount > 0 -> "Dispatch ($activeDispatchCount/$queuedJobsCount)"
+                        activeDispatchCount > 0 -> "Dispatch ($activeDispatchCount Live)"
+                        queuedJobsCount > 0 -> "Dispatch ($queuedJobsCount Queue)"
+                        else -> "Dispatch Rig"
+                    }
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.Black,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // End Shift / Advance Operational Day
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onAdvanceGameDay)
+                    .testTag("hud_end_shift_button"),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF1A2233),
+                border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.55f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NightsStay,
+                        contentDescription = "End Shift and advance day",
+                        tint = HighwayGold,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Day ${day + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = HighwayGold,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaySettlementOverlay(
+    summary: com.example.data.DaySettlementSummary,
+    onDismiss: () -> Unit,
+) {
+    val moneyFmt = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val emerald = Color(0xFF34D399)
+    val alertRed = Color(0xFFF04438)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(onClick = onDismiss)
+            .testTag("day_settlement_overlay"),
+        color = Color.Black.copy(alpha = 0.72f),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(18.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 400.dp)
+                    .clickable(enabled = false) {},
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF131924),
+                border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.65f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "SHIFT SETTLEMENT · DAY ${summary.previousDay} -> DAY ${summary.newDay}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HighwayGold,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "End-of-Day Carrier Ledger",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    HorizontalDivider(color = PillBorder)
+
+                    LedgerLine(
+                        label = "Routes Settled (${summary.completedShiftRoutes})",
+                        value = "+$${moneyFmt.format(summary.shiftRevenueDollars)}",
+                        color = emerald,
+                    )
+                    LedgerLine(
+                        label = "Treasury Interest",
+                        value = "+$${moneyFmt.format(summary.treasuryInterestDollars)}",
+                        color = ElectricCyan,
+                    )
+                    LedgerLine(
+                        label = "Daily Fleet Overhead",
+                        value = "-$${moneyFmt.format(summary.fleetOverheadPaidDollars)}",
+                        color = alertRed,
+                    )
+                    LedgerLine(
+                        label = "Loan Installments (${summary.loansSettledCount} paid off)",
+                        value = "-$${moneyFmt.format(summary.loanInstallmentsPaidDollars)}",
+                        color = alertRed,
+                    )
+
+                    if (summary.unpaidShortfallDollars > 0) {
+                        Text(
+                            text = "Liquidity warning: $${moneyFmt.format(summary.unpaidShortfallDollars)} unpaid overhead/debt deferred.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = alertRed,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (summary.expiredDotTrailerCodes.isNotEmpty()) {
+                        Text(
+                            text = "DOT expired: ${summary.expiredDotTrailerCodes.joinToString(", ")} — inspect in Workshop/Storage.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HighwayGold,
+                        )
+                    }
+
+                    HorizontalDivider(color = PillBorder)
+                    val net = summary.netCashDeltaDollars
+                    LedgerLine(
+                        label = "Net Shift Cash Flow",
+                        value = if (net >= 0) "+$${moneyFmt.format(net)}" else "-$${moneyFmt.format(-net)}",
+                        color = if (net >= 0) emerald else alertRed,
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = HighwayGold, contentColor = Color.Black),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("day_settlement_dismiss_button"),
+                    ) {
+                        Text("Start Day ${summary.newDay}", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LedgerLine(label: String, value: String, color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = color, fontWeight = FontWeight.Bold)
+    }
+}
+

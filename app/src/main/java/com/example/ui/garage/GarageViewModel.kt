@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.CompanyRepository
 import com.example.data.GarageRepository
+import com.example.data.JobEngineRepository
+import com.example.data.mergeFleetDrivers
 import com.example.ui.fuel.FuelOrderDeliveryRecord
 import com.example.ui.fuel.FuelStorageState
 import com.example.ui.fuel.FuelStorageTab
@@ -12,6 +14,7 @@ import com.example.ui.fuel.FuelTankTier
 import com.example.ui.fuel.OilDrumTier
 import com.example.ui.fuel.calculateFuelTerminalOrderQuote
 import com.example.ui.fuel.previewDynamicTripSimulation
+import com.example.ui.parts.SparePartKit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +26,7 @@ import kotlin.math.roundToInt
 class GarageViewModel(
     private val garageRepository: GarageRepository,
     private val companyRepository: CompanyRepository,
+    private val jobEngineRepository: JobEngineRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GarageUiState())
@@ -36,6 +40,7 @@ class GarageViewModel(
                         trucks = persisted.trucks,
                         trailers = persisted.trailers,
                         fuelStorage = persisted.fuelStorage,
+                        sparePartsInventory = persisted.sparePartsInventory,
                     )
                 }
             }
@@ -44,6 +49,15 @@ class GarageViewModel(
             companyRepository.activeCompany.collect { profile ->
                 if (profile != null) {
                     _uiState.update { it.copy(companyCapitalDollars = profile.capitalDollars) }
+                }
+            }
+        }
+        if (jobEngineRepository != null) {
+            viewModelScope.launch {
+                jobEngineRepository.jobEngineState.collect { engineState ->
+                    _uiState.update { current ->
+                        current.copy(drivers = mergeFleetDrivers(engineState.hiredDrivers))
+                    }
                 }
             }
         }
@@ -1013,6 +1027,112 @@ class GarageViewModel(
         }
     }
 
+    // --- Spare Parts Depot Purchasing & Fleet Installation Engine ---
+
+    fun onBuySparePartKit(kitId: String, quantity: Int = 1) {
+        val kit = SparePartKit.entries.firstOrNull { it.id == kitId } ?: return
+        val qty = quantity.coerceIn(1, 20)
+        val totalCost = kit.wholesalePriceDollars * qty
+        viewModelScope.launch {
+            val approved = companyRepository.spendCapital(totalCost)
+            if (!approved) {
+                _uiState.update {
+                    it.copy(statusNotice = "Insufficient funds for ${qty}x ${kit.title} ($${totalCost}).")
+                }
+                return@launch
+            }
+            val currentInv = _uiState.value.sparePartsInventory.toMutableMap()
+            val newQty = (currentInv[kit.id] ?: 0) + qty
+            currentInv[kit.id] = newQty
+            _uiState.update {
+                it.copy(
+                    sparePartsInventory = currentInv,
+                    statusNotice = "Stocked ${qty}x ${kit.title} in Depot (-$$totalCost · $newQty in stock).",
+                )
+            }
+            garageRepository.saveSpareParts(currentInv)
+        }
+    }
+
+    fun onInstallSparePartOnTruck(kitId: String, truckId: String) {
+        val kit = SparePartKit.entries.firstOrNull { it.id == kitId } ?: return
+        val stock = _uiState.value.sparePartsInventory[kit.id] ?: 0
+        if (stock <= 0) {
+            _uiState.update { it.copy(statusNotice = "No ${kit.title} kits in depot stock.") }
+            return
+        }
+        val truck = _uiState.value.trucks.firstOrNull { it.id == truckId } ?: return
+        val currentHealth = truck.partHealth(kit.targetTruckPart)
+        if (currentHealth >= 100) {
+            _uiState.update {
+                it.copy(statusNotice = "${truck.unitCode} ${kit.targetTruckPart.label} is already at 100%.")
+            }
+            return
+        }
+        val updatedHealth = (currentHealth + kit.restorePercent).coerceAtMost(100)
+        val updatedTrucks = _uiState.value.trucks.map { item ->
+            if (item.id == truckId) item.withUpdatedPart(kit.targetTruckPart, updatedHealth) else item
+        }
+        val updatedInv = _uiState.value.sparePartsInventory.toMutableMap().apply {
+            val next = (stock - 1).coerceAtLeast(0)
+            if (next == 0) remove(kit.id) else put(kit.id, next)
+        }
+        _uiState.update {
+            it.copy(
+                trucks = updatedTrucks,
+                sparePartsInventory = updatedInv,
+                statusNotice = "Installed ${kit.title} on ${truck.unitCode} (${kit.targetTruckPart.label} $currentHealth% -> $updatedHealth%).",
+            )
+        }
+        viewModelScope.launch {
+            garageRepository.saveTrucksTrailersAndParts(
+                trucks = updatedTrucks,
+                trailers = _uiState.value.trailers,
+                sparePartsInventory = updatedInv,
+            )
+        }
+    }
+
+    fun onInstallSparePartOnTrailer(kitId: String, trailerId: String) {
+        val kit = SparePartKit.entries.firstOrNull { it.id == kitId } ?: return
+        val targetPart = kit.targetTrailerPart ?: return
+        val stock = _uiState.value.sparePartsInventory[kit.id] ?: 0
+        if (stock <= 0) {
+            _uiState.update { it.copy(statusNotice = "No ${kit.title} kits in depot stock.") }
+            return
+        }
+        val trailer = _uiState.value.trailers.firstOrNull { it.id == trailerId } ?: return
+        val currentHealth = trailer.partHealth(targetPart)
+        if (currentHealth >= 100) {
+            _uiState.update {
+                it.copy(statusNotice = "${trailer.unitCode} ${targetPart.label} is already at 100%.")
+            }
+            return
+        }
+        val updatedHealth = (currentHealth + kit.restorePercent).coerceAtMost(100)
+        val updatedTrailers = _uiState.value.trailers.map { item ->
+            if (item.id == trailerId) item.withUpdatedPart(targetPart, updatedHealth) else item
+        }
+        val updatedInv = _uiState.value.sparePartsInventory.toMutableMap().apply {
+            val next = (stock - 1).coerceAtLeast(0)
+            if (next == 0) remove(kit.id) else put(kit.id, next)
+        }
+        _uiState.update {
+            it.copy(
+                trailers = updatedTrailers,
+                sparePartsInventory = updatedInv,
+                statusNotice = "Installed ${kit.title} on ${trailer.unitCode} (${targetPart.label} $currentHealth% -> $updatedHealth%).",
+            )
+        }
+        viewModelScope.launch {
+            garageRepository.saveTrucksTrailersAndParts(
+                trucks = _uiState.value.trucks,
+                trailers = updatedTrailers,
+                sparePartsInventory = updatedInv,
+            )
+        }
+    }
+
     private fun updateTrucksAndPersist(
         notice: String? = null,
         transform: (List<GarageTruck>) -> List<GarageTruck>,
@@ -1039,11 +1159,12 @@ class GarageViewModel(
         fun provideFactory(
             garageRepository: GarageRepository,
             companyRepository: CompanyRepository,
+            jobEngineRepository: JobEngineRepository? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return GarageViewModel(garageRepository, companyRepository) as T
+                    return GarageViewModel(garageRepository, companyRepository, jobEngineRepository) as T
                 }
             }
     }

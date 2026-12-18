@@ -9,22 +9,27 @@ import com.example.data.CityPermitType
 import com.example.data.CompanyProfile
 import com.example.data.CompanyRepository
 import com.example.data.GarageRepository
-import com.example.data.MunicipalTenderType
+import com.example.data.JobEngineRepository
+import com.example.data.JobSource
 import com.example.data.OperatingAuthorityTier
 import com.example.data.PersistedCityHallState
 import com.example.data.PersistedGarageState
+import com.example.data.PersistedJobEngineState
+import com.example.data.QueuedFreightJob
 import com.example.data.ZoningPermitType
+import com.example.data.calculateCarrierSafetyScore
+import com.example.data.mergeFleetDrivers
+import com.example.ui.garage.TrailerBodyType
 import com.example.ui.garage.defaultFleetDrivers
-import com.example.ui.garage.defaultGarageTrailers
-import com.example.ui.garage.defaultGarageTrucks
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
+import java.util.UUID
 
 enum class GovernmentTab(val title: String) {
     AUTHORITY("Authority & Permits"),
@@ -56,9 +61,11 @@ data class DynamicMunicipalTender(
     val department: String,
     val cargoSummary: String,
     val distanceMiles: Int,
+    val weightLbs: Int,
     val rewardDollars: Int,
     val minSafetyScore: Int,
     val requiredPermit: CityPermitType?,
+    val recommendedTrailerType: TrailerBodyType?,
 )
 
 @Immutable
@@ -100,6 +107,7 @@ class GovernmentViewModel(
     private val cityHallRepository: CityHallRepository,
     private val garageRepository: GarageRepository,
     private val companyRepository: CompanyRepository,
+    private val jobEngineRepository: JobEngineRepository,
 ) : ViewModel() {
 
     private val localControls = MutableStateFlow(GovernmentLocalControls())
@@ -108,43 +116,39 @@ class GovernmentViewModel(
         cityHallRepository.cityHallState,
         garageRepository.garageState,
         companyRepository.activeCompany,
+        jobEngineRepository.jobEngineState,
         localControls,
-    ) { cityState, garageState, profile, controls ->
-        val cs = cityState as com.example.data.PersistedCityHallState
-        val gs = garageState as com.example.data.PersistedGarageState
-        val p = profile ?: com.example.data.CompanyProfile("Apex Logistics", "AL", 1, 50_000, 2)
-        val lc = controls as GovernmentLocalControls
+    ) { cityState, garageState, profile, engineState, controls ->
+        val p = profile ?: CompanyProfile("Apex Logistics", "AL", 1, 50_000, 2)
+        val safety = calculateCarrierSafetyScore(cityState, garageState)
+        val taxBreakdown = computeTaxBreakdown(p, cityState, garageState, engineState)
 
         GovernmentUiState(
             companyName = p.name,
             companyDay = p.day,
             companyCapitalDollars = p.capitalDollars,
-            selectedTab = lc.selectedTab,
-            authorityTier = cs.authorityTier,
-            unlockedPermits = cs.unlockedPermits,
-            unlockedZoning = cs.unlockedZoning,
-            claimedTenders = cs.claimedTenders,
-            auditVerified = cs.auditVerified,
-            safetyScore = calculateSafetyScore(cs, gs),
-            safetyStatus = calculateSafetyStatus(calculateSafetyScore(cs, gs)),
-            expiredDotTrailers = countExpiredTrailers(gs),
-            lowConditionUnits = countLowConditionUnits(gs),
-            taxBreakdown = GovernmentTaxBreakdown(
-                iftaFuelTaxDollars = 0,
-                highwayMileageTaxDollars = 0,
-                yardPropertyTaxDollars = 0,
-                overdueDays = 0,
-            ),
-            truckCount = gs.trucks.size,
-            trailerCount = gs.trailers.size,
-            tenderCycle = lc.tenderCycle,
-            dynamicTenders = getTendersForCycle(lc.tenderCycle),
-            statusNotice = lc.statusNotice
+            selectedTab = controls.selectedTab,
+            authorityTier = cityState.authorityTier,
+            unlockedPermits = cityState.unlockedPermits,
+            unlockedZoning = cityState.unlockedZoning,
+            claimedTenders = cityState.claimedTenders,
+            auditVerified = cityState.auditVerified,
+            safetyScore = safety,
+            safetyStatus = calculateSafetyStatus(safety),
+            expiredDotTrailers = countExpiredTrailers(garageState),
+            lowConditionUnits = countLowConditionUnits(garageState),
+            taxBreakdown = taxBreakdown,
+            truckCount = garageState.trucks.size,
+            trailerCount = garageState.trailers.size,
+            driverCount = mergeFleetDrivers(engineState.hiredDrivers).size,
+            tenderCycle = controls.tenderCycle,
+            dynamicTenders = getTendersForCycle(controls.tenderCycle),
+            statusNotice = controls.statusNotice,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = GovernmentUiState()
+        initialValue = GovernmentUiState(),
     )
 
     fun selectTab(tab: GovernmentTab) {
@@ -153,35 +157,141 @@ class GovernmentViewModel(
 
     fun purchasePermit(permit: CityPermitType) {
         viewModelScope.launch {
+            val current = cityHallRepository.cityHallState.first()
+            if (permit in current.unlockedPermits) return@launch
+            val approved = companyRepository.spendCapital(permit.feeDollars)
+            if (!approved) {
+                localControls.update {
+                    it.copy(statusNotice = "Insufficient funds for ${permit.title} ($${permit.feeDollars}).")
+                }
+                return@launch
+            }
             cityHallRepository.unlockPermit(permit)
+            jobEngineRepository.recordExpense(permit.feeDollars)
+            localControls.update {
+                it.copy(statusNotice = "Approved: ${permit.title} (${permit.code}) issued for -$${permit.feeDollars}.")
+            }
         }
     }
 
     fun purchaseZoning(zoning: ZoningPermitType) {
         viewModelScope.launch {
+            val current = cityHallRepository.cityHallState.first()
+            if (zoning in current.unlockedZoning) return@launch
+            val approved = companyRepository.spendCapital(zoning.feeDollars)
+            if (!approved) {
+                localControls.update {
+                    it.copy(statusNotice = "Insufficient funds for ${zoning.title} ($${zoning.feeDollars}).")
+                }
+                return@launch
+            }
             cityHallRepository.unlockZoning(zoning)
+            jobEngineRepository.recordExpense(zoning.feeDollars)
+            localControls.update {
+                it.copy(statusNotice = "Zoning Variance Granted: ${zoning.effectLabel} (-$${zoning.feeDollars}).")
+            }
         }
     }
 
     fun upgradeAuthority(tier: OperatingAuthorityTier) {
         viewModelScope.launch {
+            val current = cityHallRepository.cityHallState.first()
+            if (tier.level <= current.authorityTier.level) return@launch
+            val approved = companyRepository.spendCapital(tier.unlockCostDollars)
+            if (!approved) {
+                localControls.update {
+                    it.copy(statusNotice = "Insufficient capital to file ${tier.title} ($${tier.unlockCostDollars}).")
+                }
+                return@launch
+            }
             cityHallRepository.setAuthorityTier(tier)
+            jobEngineRepository.recordExpense(tier.unlockCostDollars)
+            localControls.update {
+                it.copy(statusNotice = "MC/DOT Upgraded to ${tier.title} (${tier.code}): ${tier.perkSummary} (-$${tier.unlockCostDollars}).")
+            }
         }
     }
 
     fun payTaxes() {
-        // Placeholder tax logic
+        viewModelScope.launch {
+            val current = uiState.value
+            val totalDue = current.taxBreakdown.totalDueDollars
+            if (totalDue <= 0) return@launch
+
+            val approved = companyRepository.spendCapital(totalDue)
+            if (!approved) {
+                localControls.update {
+                    it.copy(statusNotice = "Insufficient capital to settle $$totalDue in carrier taxes.")
+                }
+                return@launch
+            }
+            cityHallRepository.recordTaxesPaid(current.companyDay)
+            jobEngineRepository.recordTaxesSettled()
+            localControls.update {
+                it.copy(statusNotice = "Settled $$totalDue in IFTA, Highway Mileage & Property Taxes.")
+            }
+        }
     }
 
     fun requestComplianceAudit() {
         viewModelScope.launch {
-            cityHallRepository.setAuditResult(true, true)
+            val current = cityHallRepository.cityHallState.first()
+            if (current.auditVerified) return@launch
+            val auditCost = 1_200
+            val approved = companyRepository.spendCapital(auditCost)
+            if (!approved) {
+                localControls.update {
+                    it.copy(statusNotice = "Insufficient capital for External DOT Audit ($$auditCost).")
+                }
+                return@launch
+            }
+            cityHallRepository.setAuditResult(verified = true, penaltyCleared = true)
+            jobEngineRepository.recordExpense(auditCost)
+            localControls.update {
+                it.copy(statusNotice = "FMCSA External Audit Passed! Safety Score boosted by +6% (-$$auditCost).")
+            }
         }
     }
 
     fun claimTender(tender: DynamicMunicipalTender) {
         viewModelScope.launch {
+            val state = uiState.value
+            if (tender.id in state.claimedTenders) return@launch
+            if (state.safetyScore < tender.minSafetyScore) {
+                localControls.update {
+                    it.copy(statusNotice = "CSA Safety Score (${state.safetyScore}%) must be at least ${tender.minSafetyScore}% for this RFP.")
+                }
+                return@launch
+            }
+            val reqPermit = tender.requiredPermit
+            if (reqPermit != null && reqPermit !in state.unlockedPermits) {
+                localControls.update {
+                    it.copy(statusNotice = "Requires ${reqPermit.title} (${reqPermit.code}) before claiming.")
+                }
+                return@launch
+            }
+
             cityHallRepository.markTenderClaimed(tender.id)
+            val queued = QueuedFreightJob(
+                id = UUID.randomUUID().toString(),
+                source = JobSource.GOV_TENDER,
+                externalRefId = "gov_${tender.id}",
+                title = tender.title,
+                shipperOrDepartment = tender.department,
+                cargoSummary = tender.cargoSummary,
+                origin = "${tender.department} Depot",
+                destination = "Regional Corridor Sector",
+                distanceMiles = tender.distanceMiles,
+                weightLbs = tender.weightLbs,
+                basePayoutDollars = tender.rewardDollars,
+                requiredPermit = tender.requiredPermit,
+                recommendedTrailerType = tender.recommendedTrailerType,
+                minSafetyScore = tender.minSafetyScore,
+            )
+            jobEngineRepository.enqueueJob(queued)
+            localControls.update {
+                it.copy(statusNotice = "RFP Claimed: '${tender.title}' sent to Dispatch Queue for tractor assignment.")
+            }
         }
     }
 
@@ -193,12 +303,24 @@ class GovernmentViewModel(
         localControls.update { it.copy(statusNotice = null) }
     }
 
-    private fun calculateSafetyScore(cityState: PersistedCityHallState, garageState: PersistedGarageState): Int {
-        var score = 85
-        if (cityState.auditVerified) score += 6
-        val oosUnits = countLowConditionUnits(garageState)
-        score -= (oosUnits * 4)
-        return score.coerceIn(0, 100)
+    private fun computeTaxBreakdown(
+        profile: CompanyProfile,
+        cityState: PersistedCityHallState,
+        garageState: PersistedGarageState,
+        engineState: PersistedJobEngineState,
+    ): GovernmentTaxBreakdown {
+        val overdueDays = (profile.day - cityState.lastTaxPaidDay).coerceAtLeast(0)
+        val yardTax = if (overdueDays > 0) {
+            (garageState.trucks.size * 85 + garageState.trailers.size * 35) * overdueDays
+        } else {
+            0
+        }
+        return GovernmentTaxBreakdown(
+            iftaFuelTaxDollars = engineState.accruedIftaFuelTaxDollars,
+            highwayMileageTaxDollars = engineState.accruedMileageTaxDollars,
+            yardPropertyTaxDollars = yardTax,
+            overdueDays = overdueDays,
+        )
     }
 
     private fun calculateSafetyStatus(score: Int): SafetyRatingStatus = when {
@@ -207,36 +329,72 @@ class GovernmentViewModel(
         else -> SafetyRatingStatus.UNSATISFACTORY
     }
 
-    private fun countExpiredTrailers(garageState: PersistedGarageState): Int = 0 
+    private fun countExpiredTrailers(garageState: PersistedGarageState): Int =
+        garageState.trailers.count { it.dotDaysRemaining <= 0 }
 
     private fun countLowConditionUnits(garageState: PersistedGarageState): Int {
-        return garageState.trucks.count { (it.overallCondition / 100f) < 0.35f } +
-                garageState.trailers.count { (it.overallCondition / 100f) < 0.35f }
+        return garageState.trucks.count { it.overallCondition < 35 } +
+            garageState.trailers.count { it.overallCondition < 35 }
     }
 
     private fun getTendersForCycle(cycle: Int): List<DynamicMunicipalTender> {
-        return listOf(
+        val pool = listOf(
             DynamicMunicipalTender(
                 id = "tnd_${cycle}_1",
                 title = "Emergency Road Salt Haul",
                 department = "City Public Works",
-                cargoSummary = "Bulk rock salt for upcoming winter storm prep.",
+                cargoSummary = "Bulk de-icing salt pallets for highway maintenance sheds.",
                 distanceMiles = 140,
-                rewardDollars = 2800,
+                weightLbs = 38_000,
+                rewardDollars = 2_800,
                 minSafetyScore = 70,
-                requiredPermit = null
+                requiredPermit = null,
+                recommendedTrailerType = TrailerBodyType.DRY_VAN,
             ),
             DynamicMunicipalTender(
                 id = "tnd_${cycle}_2",
                 title = "Medical Supplies Distribution",
                 department = "State Health Dept",
-                cargoSummary = "Time-sensitive pharmaceuticals and PPE.",
+                cargoSummary = "Temperature-controlled pharmaceuticals and clinic supplies.",
                 distanceMiles = 320,
-                rewardDollars = 5400,
-                minSafetyScore = 85,
-                requiredPermit = CityPermitType.COLD_CHAIN
-            )
+                weightLbs = 29_500,
+                rewardDollars = 5_400,
+                minSafetyScore = 82,
+                requiredPermit = CityPermitType.COLD_CHAIN,
+                recommendedTrailerType = TrailerBodyType.REEFER,
+            ),
+            DynamicMunicipalTender(
+                id = "tnd_${cycle}_3",
+                title = "Transit Fleet Bulk ULSD Drop",
+                department = "Dept. of Public Works",
+                cargoSummary = "Hazmat tanker delivery of ultra-low-sulfur diesel to bus depots.",
+                distanceMiles = 115,
+                weightLbs = 44_000,
+                rewardDollars = 4_250,
+                minSafetyScore = 78,
+                requiredPermit = CityPermitType.HAZMAT,
+                recommendedTrailerType = TrailerBodyType.FUEL_TANKER,
+            ),
+            DynamicMunicipalTender(
+                id = "tnd_${cycle}_4",
+                title = "Overpass Girder & Machinery Haul",
+                department = "City Transportation Authority",
+                cargoSummary = "Escort-cleared heavy structural steel delivery to Highway 9.",
+                distanceMiles = 195,
+                weightLbs = 58_000,
+                rewardDollars = 6_200,
+                minSafetyScore = 80,
+                requiredPermit = CityPermitType.OVERSIZE,
+                recommendedTrailerType = TrailerBodyType.LOWBOY,
+            ),
         )
+        return pool.rotate(cycle).take(3)
+    }
+
+    private fun <T> List<T>.rotate(shift: Int): List<T> {
+        if (isEmpty()) return this
+        val offset = shift % size
+        return drop(offset) + take(offset)
     }
 
     companion object {
@@ -244,10 +402,16 @@ class GovernmentViewModel(
             cityHallRepository: CityHallRepository,
             garageRepository: GarageRepository,
             companyRepository: CompanyRepository,
+            jobEngineRepository: JobEngineRepository,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return GovernmentViewModel(cityHallRepository, garageRepository, companyRepository) as T
+                return GovernmentViewModel(
+                    cityHallRepository,
+                    garageRepository,
+                    companyRepository,
+                    jobEngineRepository,
+                ) as T
             }
         }
     }

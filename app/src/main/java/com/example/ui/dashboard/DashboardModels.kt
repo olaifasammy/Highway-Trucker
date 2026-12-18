@@ -22,12 +22,13 @@ enum class CityBuildingType {
 }
 
 enum class HqBuildingType {
-    DISPATCH_OFFICE,
+    COMPANY_OFFICE,
+    DISPATCH_TERMINAL,
+    OUTSIDE_GARAGES,
     HEAVY_GARAGE,
     SERVICE_WORKSHOP,
     FUEL_WASH_BAY,
     PARTS_WAREHOUSE,
-    FREIGHT_DOCK,
 }
 
 data class CityBuilding(
@@ -66,6 +67,10 @@ data class DashboardUiState(
     val hqBuildings: List<HqBuilding> = defaultHqBuildings(company.name),
     val selectedStructure: SelectedStructure? = null,
     val cameraResetTick: Int = 0,
+    val queuedJobsCount: Int = 0,
+    val activeDispatchCount: Int = 0,
+    val activeDispatchTruckNames: List<String> = emptyList(),
+    val lastDaySettlement: com.example.data.DaySettlementSummary? = null,
 )
 
 fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
@@ -112,7 +117,7 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         district = "South Highway Row",
         description = "Factory-new Class 8 aero linehaul, cabover urban, and heavy mountain tractors.",
         mapX = 0.64f,
-        mapY = 0.64f,
+        mapY = 0.635f,
         pinColor = Color(0xFF00C8FF),
         hasNotification = true,
     ),
@@ -122,7 +127,7 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         district = "South Auction Lot",
         description = "Second-hand fleet auctions, repossessed tractors, and certified used heavy haulers.",
         mapX = 0.64f,
-        mapY = 0.80f,
+        mapY = 0.765f,
         pinColor = Color(0xFFE4B444),
         hasNotification = true,
     ),
@@ -131,8 +136,8 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         name = "Trailer Market",
         district = "East Freight Lot",
         description = "Separate commercial semi-trailer lot: dry vans, reefers, and hazmat tankers delivered to Company Storage.",
-        mapX = 0.87f,
-        mapY = 0.64f,
+        mapX = 0.855f,
+        mapY = 0.635f,
         pinColor = Color(0xFF8B7CFA),
         hasNotification = true,
     ),
@@ -140,9 +145,9 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
         type = CityBuildingType.SPARE_PARTS,
         name = "Spare Parts Dealer",
         district = "Industrial Auto Row",
-        description = "Heavy-duty diesel turbos, steer/drive tires, air brakes, and suspension kits.",
+        description = "Wholesale diesel overhaul kits, VGT turbos, tires, air brakes & suspension packs.",
         mapX = 0.34f,
-        mapY = 0.64f,
+        mapY = 0.635f,
         pinColor = Color(0xFFF79009),
     ),
     CityBuilding(
@@ -158,54 +163,86 @@ fun defaultCityBuildings(companyName: String): List<CityBuilding> = listOf(
     CityBuilding(
         type = CityBuildingType.FREIGHT_PORT,
         name = "Harbor Freight",
-        district = "West Container Docks",
-        description = "Deep-water container quay feeding long-haul interstate loads.",
-        mapX = 0.14f,
-        mapY = 0.45f,
+        district = "West Deep-Water Terminal",
+        description = "Expanded two-berth port complex: Panamax Container Quay, Tanker Terminal & Intermodal Rail Spur.",
+        mapX = 0.145f,
+        mapY = 0.47f,
         pinColor = Color(0xFF06AED4),
     ),
 )
 
 /**
  * Real-world trucking terminal compound layout:
- * - Dispatch Office positioned beside the main entry/exit gate & weighbridge (segregated car lot outside loop)
- * - Fuel & Wash Bay positioned along the entry/exit corridor for inbound/outbound fueling
- * - Heavy Garage & Fleet Bays positioned along the main rear apron
- * - Service Workshop in the service triangle adjacent to Fuel & Garage with OOS staging apron
- * - Parts Warehouse positioned off the west dock & service loop
+ * - Rear heavy maintenance row: Heavy Garage (enclosed shop) + Service Workshop
+ * - Middle operations row: Company Storage (trailer yard) + Outside Garages (4 open bays for live rigs)
+ * - Front command & fueling row overlooking walkways, tree belt & gatehouse weighbridge:
+ *   Company Office (executive management), Dispatch Terminal (active jobs, LTL & telemetry), Fuel Island
  */
 fun defaultHqBuildings(companyName: String): List<HqBuilding> = listOf(
     HqBuilding(
-        type = HqBuildingType.DISPATCH_OFFICE,
+        type = HqBuildingType.COMPANY_OFFICE,
         name = "$companyName Office",
-        role = "Dispatch & Gatehouse",
-        description = "Operational nerve center overlooking the main gate and weighbridge scale, managing BOLs, drivers, and freight dispatch.",
-        normX = 0.13f,
-        normY = 0.545f,
-        normW = 0.24f,
-        normH = 0.115f,
+        role = "Executive Management",
+        description = "Executive headquarters overlooking the staff plaza: company KPIs, driver payroll, tax ledger, and fleet operating policies.",
+        normX = 0.115f,
+        normY = 0.540f,
+        normW = 0.205f,
+        normH = 0.110f,
         accentColor = Color(0xFF00C8FF),
+    ),
+    HqBuilding(
+        type = HqBuildingType.DISPATCH_TERMINAL,
+        name = "Dispatch Terminal",
+        role = "Active Jobs, LTL & Telemetry",
+        description = "Gatehouse operational center handling live active route telemetry, accepted tenders, Regional LTL cross-dock loads, and rig assignments.",
+        normX = 0.355f,
+        normY = 0.540f,
+        normW = 0.220f,
+        normH = 0.110f,
+        accentColor = Color(0xFF38BDF8),
     ),
     HqBuilding(
         type = HqBuildingType.FUEL_WASH_BAY,
         name = "Fuel Tank & Bay",
         role = "Bulk Storage & Fuel Island",
         description = "On-site bulk diesel storage tank, 15W-40 oil drum reserve, dual fuel island lanes, and dynamic trip burn telemetry.",
-        normX = 0.58f,
-        normY = 0.550f,
-        normW = 0.23f,
+        normX = 0.610f,
+        normY = 0.540f,
+        normW = 0.190f,
         normH = 0.110f,
         accentColor = Color(0xFF17B26A),
+    ),
+    HqBuilding(
+        type = HqBuildingType.PARTS_WAREHOUSE,
+        name = "Company Storage",
+        role = "Trailer Yard & Spares",
+        description = "Company trailer yard and depot storing unhitched trailers, cargo seals, and DOT inspection readiness.",
+        normX = 0.115f,
+        normY = 0.370f,
+        normW = 0.215f,
+        normH = 0.115f,
+        accentColor = Color(0xFF6E5BF7),
+    ),
+    HqBuilding(
+        type = HqBuildingType.OUTSIDE_GARAGES,
+        name = "Outside Garages",
+        role = "Open Fleet Staging Bays",
+        description = "Four open-apron semi-truck bays where active company tractors and coupled trailers park, pre-trip inspect, and pull out onto the gate road.",
+        normX = 0.365f,
+        normY = 0.370f,
+        normW = 0.435f,
+        normH = 0.115f,
+        accentColor = Color(0xFF8B7CFA),
     ),
     HqBuilding(
         type = HqBuildingType.HEAVY_GARAGE,
         name = "Heavy Garage",
         role = "Tractor Bays & Coupling",
-        description = "Inspect owned tractors, configure fleet policies, and pull trailers from Company Storage when ready to couple.",
-        normX = 0.13f,
-        normY = 0.220f,
-        normW = 0.34f,
-        normH = 0.130f,
+        description = "Enclosed maintenance and coupling shop: configure fleet policies, hitch trailers from Company Storage, and inspect roadworthiness.",
+        normX = 0.115f,
+        normY = 0.195f,
+        normW = 0.340f,
+        normH = 0.125f,
         accentColor = Color(0xFFE4B444),
     ),
     HqBuilding(
@@ -213,32 +250,10 @@ fun defaultHqBuildings(companyName: String): List<HqBuilding> = listOf(
         name = "Service Workshop",
         role = "Maintenance & Diagnostics",
         description = "Service triangle maintenance bays with heavy lifts, diagnostic pits, and out-of-service staging stalls.",
-        normX = 0.54f,
-        normY = 0.220f,
-        normW = 0.27f,
-        normH = 0.130f,
+        normX = 0.495f,
+        normY = 0.195f,
+        normW = 0.305f,
+        normH = 0.125f,
         accentColor = Color(0xFFF79009),
-    ),
-    HqBuilding(
-        type = HqBuildingType.PARTS_WAREHOUSE,
-        name = "Company Storage",
-        role = "Trailer Yard & Spares",
-        description = "Company trailer yard and depot storing unhitched trailers, cargo seals, and DOT inspection readiness.",
-        normX = 0.13f,
-        normY = 0.385f,
-        normW = 0.22f,
-        normH = 0.125f,
-        accentColor = Color(0xFF6E5BF7),
-    ),
-    HqBuilding(
-        type = HqBuildingType.FREIGHT_DOCK,
-        name = "Freight Terminal Dock",
-        role = "Regional LTL & Cross-Dock",
-        description = "Less-Than-Truckload (LTL) loading dock for regional freight consolidation and city-to-city distribution.",
-        normX = 0.40f,
-        normY = 0.385f,
-        normW = 0.41f,
-        normH = 0.125f,
-        accentColor = Color(0xFF8B7CFA),
     ),
 )

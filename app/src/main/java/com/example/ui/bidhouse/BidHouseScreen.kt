@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.garage.CapitalBadgePill
 import com.example.ui.garage.FilterPillChip
+import com.example.ui.garage.TruckChassisSideView
 import com.example.ui.dealership.TrailerDealershipListing as TrailerListing
 import com.example.ui.dealership.TruckDealershipListing as TruckListing
 import com.example.ui.theme.ElectricCyan
@@ -78,6 +80,7 @@ fun BidHouseScreen(
     onDismissNotice: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
+    onRefreshLots: () -> Unit = {},
 ) {
     BackHandler(onBack = onExit)
 
@@ -224,6 +227,7 @@ fun BidHouseScreen(
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FilterPillChip(
                         label = "All Lots (${activeLots.size})",
@@ -242,6 +246,12 @@ fun BidHouseScreen(
                         selected = uiState.activeFilter == BidHouseFilter.TRAILERS,
                         tag = "bid_house_filter_trailers",
                         onClick = { onSelectFilter(BidHouseFilter.TRAILERS) },
+                    )
+                    FilterPillChip(
+                        label = "Refresh Lots",
+                        selected = false,
+                        tag = "bid_house_refresh_lots",
+                        onClick = onRefreshLots,
                     )
                 }
 
@@ -290,7 +300,30 @@ private fun AuctionLotCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (drawableRes != null) {
+                val truckListing = if (lot.isTruck) lot.truckListing else null
+                if (truckListing != null) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .width(74.dp)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF18202D))
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val tH = minOf(maxHeight, maxWidth / truckListing.aspectRatio)
+                        val tW = tH * truckListing.aspectRatio
+                        TruckChassisSideView(
+                            chassisType = truckListing.chassisType,
+                            drawableRes = truckListing.drawableRes,
+                            contentDescription = lot.title,
+                            livery = truckListing.defaultLivery,
+                            axleConfig = truckListing.defaultAxleConfig,
+                            modifier = Modifier.size(width = tW, height = tH),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                } else if (drawableRes != null) {
                     Box(
                         modifier = Modifier
                             .width(74.dp)

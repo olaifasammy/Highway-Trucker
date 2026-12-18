@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -21,12 +22,19 @@ import com.example.data.CityPermitType
 import com.example.data.CompanyProfile
 import com.example.data.CompanyRepository
 import com.example.data.DataStoreCompanyRepository
+import com.example.data.CompletedJobRecord
+import com.example.data.DispatchedJob
 import com.example.data.GarageRepository
+import com.example.data.JobEngineRepository
+import com.example.data.JobSimulationController
+import com.example.data.JobSource
 import com.example.data.OperatingAuthorityTier
 import com.example.data.PartnerBank
 import com.example.data.PersistedBankState
 import com.example.data.PersistedCityHallState
 import com.example.data.PersistedGarageState
+import com.example.data.PersistedJobEngineState
+import com.example.data.QueuedFreightJob
 import com.example.data.ZoningPermitType
 import com.example.ui.bank.BankScreen
 import com.example.ui.bank.BankViewModel
@@ -35,6 +43,17 @@ import com.example.ui.cityhall.CityHallTab
 import com.example.ui.cityhall.CityHallViewModel
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.dashboard.DashboardViewModel
+import com.example.ui.dispatch.DispatchScreen
+import com.example.ui.dispatch.DispatchTab
+import com.example.ui.dispatch.DispatchViewModel
+import com.example.ui.office.CompanyOfficeScreen
+import com.example.ui.office.CompanyOfficeTab
+import com.example.ui.office.CompanyOfficeViewModel
+import com.example.ui.government.GovernmentScreen
+import com.example.ui.government.GovernmentTab
+import com.example.ui.government.GovernmentViewModel
+import com.example.ui.harbor.HarborScreen
+import com.example.ui.harbor.HarborViewModel
 import com.example.ui.dealership.DealershipViewModel
 import com.example.ui.dealership.TrailerMarketScreen
 import com.example.ui.dealership.TruckDealershipScreen
@@ -55,6 +74,7 @@ import com.example.ui.welcome.WelcomeViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -149,8 +169,10 @@ class ExampleRobolectricTest {
 
     @Test
     fun `dashboard routes truck dealership, trailer market, HQ garage, storage, and workshop cleanly`() {
-        val company = CompanyProfile(name = "Ironclad Freight", initials = "IF")
-        val dashboardVm = DashboardViewModel(company)
+        val companyRepo = FakeCompanyRepository().apply {
+            seedCompany("Ironclad Freight", capital = 50_000)
+        }
+        val dashboardVm = DashboardViewModel(companyRepo)
         var openedGarage = false
         var openedStorage = false
         var openedWorkshop = false
@@ -159,7 +181,13 @@ class ExampleRobolectricTest {
         var openedFuelTerminal = false
         var openedFuelStorage = false
         var openedCityHall = false
+        var openedHarbor = false
+        var openedGovernment = false
+        var openedDispatch = false
+        var openedFreightDock = false
         var openedBank = false
+        var openedBidHouse = false
+        var openedCompanyOffice = false
 
         composeRule.setContent {
             val state by dashboardVm.uiState.collectAsStateWithLifecycle()
@@ -179,7 +207,13 @@ class ExampleRobolectricTest {
                         onOpenFuelTerminal = { openedFuelTerminal = true },
                         onOpenFuelStorage = { openedFuelStorage = true },
                         onOpenCityHall = { openedCityHall = true },
+                        onOpenHarbor = { openedHarbor = true },
+                        onOpenGovernment = { openedGovernment = true },
+                        onOpenDispatch = { openedDispatch = true },
+                        onOpenFreightDock = { openedFreightDock = true },
                         onOpenBank = { openedBank = true },
+                        onOpenBidHouse = { openedBidHouse = true },
+                        onOpenCompanyOffice = { openedCompanyOffice = true },
                         onDismissSelection = dashboardVm::onDismissSelection,
                         onNavigateBackToWelcome = { navigatedBack = true },
                     )
@@ -200,10 +234,11 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("city_pin_company_hq").performClick()
         composeRule.onNodeWithTag("hq_compound_2d_canvas").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("hq_building_dispatch_office").performClick()
-        composeRule.onNodeWithTag("structure_inspector_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("inspector_exit_icon").performClick()
-        composeRule.onNodeWithTag("structure_inspector_sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("hq_building_company_office").performClick()
+        assertTrue(openedCompanyOffice)
+
+        composeRule.onNodeWithTag("hq_building_dispatch_terminal").performClick()
+        assertTrue(openedDispatch)
 
         composeRule.onNodeWithTag("hq_building_service_workshop").performClick()
         assertTrue(openedWorkshop)
@@ -216,6 +251,9 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("hq_building_fuel_wash_bay").performClick()
         assertTrue(openedFuelStorage)
+
+        composeRule.onNodeWithTag("hq_building_outside_garages").performClick()
+        assertTrue(openedGarage)
 
         composeRule.onNodeWithTag("hq_exit_button").performClick()
         composeRule.onNodeWithTag("city_map_canvas").assertIsDisplayed()
@@ -514,45 +552,55 @@ class ExampleRobolectricTest {
         assertEquals(fueledAero.odometerMiles + 250, afterTripAero.odometerMiles)
     }
     @Test
-    fun `city hall screen unlocks authority permit and updates compliance`() {
+    fun `government screen unlocks authority permit deducts capital and claims tender into dispatch queue`() {
         val companyRepo = FakeCompanyRepository().apply { seedCompany("Metro Freight", 50_000) }
         val garageRepo = FakeGarageRepository()
         val cityHallRepo = FakeCityHallRepository()
-        val cityHallVm = CityHallViewModel(
+        val jobEngineRepo = FakeJobEngineRepository()
+        val govVm = GovernmentViewModel(
             cityHallRepository = cityHallRepo,
             garageRepository = garageRepo,
             companyRepository = companyRepo,
+            jobEngineRepository = jobEngineRepo,
         )
 
         composeRule.setContent {
-            val state by cityHallVm.uiState.collectAsStateWithLifecycle()
+            val state by govVm.uiState.collectAsStateWithLifecycle()
             HighwayTruckerTheme {
-                CityHallScreen(
+                GovernmentScreen(
                     uiState = state,
-                    onSelectTab = cityHallVm::onSelectTab,
-                    onUpgradeAuthority = cityHallVm::onUpgradeAuthority,
-                    onPurchasePermit = cityHallVm::onPurchasePermit,
-                    onPurchaseZoning = cityHallVm::onPurchaseZoning,
-                    onPayTaxes = cityHallVm::onPayTaxes,
-                    onRequestComplianceAudit = cityHallVm::onRequestComplianceAudit,
-                    onClaimTender = cityHallVm::onClaimMunicipalTender,
-                    onRefreshTenders = cityHallVm::onRefreshTenders,
-                    onDismissNotice = cityHallVm::onDismissNotice,
+                    onSelectTab = govVm::selectTab,
+                    onUpgradeAuthority = govVm::upgradeAuthority,
+                    onPurchasePermit = govVm::purchasePermit,
+                    onPurchaseZoning = govVm::purchaseZoning,
+                    onPayTaxes = govVm::payTaxes,
+                    onRequestComplianceAudit = govVm::requestComplianceAudit,
+                    onClaimTender = govVm::claimTender,
+                    onRefreshTenders = govVm::refreshTenders,
+                    onDismissNotice = govVm::dismissNotice,
                     onExit = {},
                 )
             }
         }
 
-        composeRule.onNodeWithTag("city_hall_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("government_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("upgrade_authority_regional").performClick()
-        composeRule.onNodeWithTag("city_hall_notice").assertIsDisplayed()
+        composeRule.waitForIdle()
+        assertEquals(OperatingAuthorityTier.REGIONAL, govVm.uiState.value.authorityTier)
+        assertEquals(50_000 - OperatingAuthorityTier.REGIONAL.unlockCostDollars, companyRepo.current?.capitalDollars)
+        composeRule.onNodeWithText("Acknowledged").performClick()
 
-        composeRule.onNodeWithTag("city_hall_tab_compliance").performClick()
-        composeRule.onNodeWithTag("city_hall_safety_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("city_hall_audit_button").performClick()
+        composeRule.onNodeWithTag("gov_COMPLIANCE").performClick()
+        composeRule.onNodeWithTag("government_safety_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("government_audit_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Acknowledged").performClick()
 
-        composeRule.onNodeWithTag("city_hall_tab_zoning").performClick()
-        composeRule.onNodeWithTag("city_hall_zoning_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("gov_ZONING").performClick()
+        composeRule.onNodeWithTag("government_zoning_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("claim_tender_tnd_0_1").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, jobEngineRepo.current.queuedJobs.size)
     }
 
     @Test
@@ -604,6 +652,157 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("bank_selector_continental_trust").performClick()
         composeRule.onNodeWithTag("bank_ledger_empty").assertIsDisplayed()
+    }
+
+    @Test
+    fun `company office displays KPIs, switches tabs, updates governor and fuel policies, and updates company name`() {
+        val companyRepo = FakeCompanyRepository().apply {
+            seedCompany("Ironclad Freight", capital = 60_000)
+        }
+        val garageRepo = FakeGarageRepository()
+        val cityHallRepo = FakeCityHallRepository()
+        val bankRepo = FakeBankRepository()
+        val jobEngineRepo = FakeJobEngineRepository()
+
+        val officeVm = CompanyOfficeViewModel(
+            companyRepository = companyRepo,
+            garageRepository = garageRepo,
+            cityHallRepository = cityHallRepo,
+            bankRepository = bankRepo,
+            jobEngineRepository = jobEngineRepo,
+        )
+        var exited = false
+
+        composeRule.setContent {
+            val state by officeVm.uiState.collectAsStateWithLifecycle()
+            HighwayTruckerTheme {
+                CompanyOfficeScreen(
+                    uiState = state,
+                    onSelectTab = officeVm::selectTab,
+                    onDraftNameChanged = officeVm::onDraftNameChanged,
+                    onSaveCompanyRename = officeVm::saveCompanyRename,
+                    onSelectGovernorCap = officeVm::setGovernorCapPolicy,
+                    onSelectServiceThreshold = officeVm::setServiceThresholdPolicy,
+                    onToggleFuelSurcharge = officeVm::toggleFuelSurchargePolicy,
+                    onSelectDotMode = officeVm::setDotComplianceMode,
+                    onOpenCityHall = {},
+                    onOpenBank = {},
+                    onOpenGovernment = {},
+                    onOpenDispatchTerminal = {},
+                    onDismissNotice = officeVm::dismissNotice,
+                    onExit = { exited = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("company_office_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("office_tab_overview").assertIsDisplayed()
+        composeRule.onNodeWithTag("office_overview_list").assertIsDisplayed()
+
+        // Switch to Drivers tab
+        composeRule.onNodeWithTag("office_tab_drivers").performClick()
+        composeRule.onNodeWithTag("office_drivers_list").assertIsDisplayed()
+
+        // Switch to Finance tab
+        composeRule.onNodeWithTag("office_tab_finance").performClick()
+        composeRule.onNodeWithTag("office_finance_list").assertIsDisplayed()
+
+        // Switch to Policies tab
+        composeRule.onNodeWithTag("office_tab_policies").performClick()
+        composeRule.onNodeWithTag("office_policies_list").assertIsDisplayed()
+
+        // Update governor policy to 65 mph
+        composeRule.onNodeWithTag("policy_gov_65").performClick()
+        assertEquals(65, companyRepo.current?.governorCapMph)
+
+        // Toggle fuel surcharge
+        composeRule.onNodeWithTag("policy_fuel_surcharge_switch").performClick()
+        assertFalse(companyRepo.current?.fuelSurchargePassThrough ?: true)
+
+        // Exit
+        composeRule.onNodeWithTag("company_office_exit_button").performClick()
+        assertTrue(exited)
+    }
+
+    @Test
+    fun `dispatch terminal displays terminal LTL tab and active route telemetry`() {
+        val companyRepo = FakeCompanyRepository().apply {
+            seedCompany("Ironclad Freight", capital = 60_000)
+        }
+        val garageRepo = FakeGarageRepository()
+        val cityHallRepo = FakeCityHallRepository()
+        val jobEngineRepo = FakeJobEngineRepository()
+
+        val activeJob = DispatchedJob(
+            id = "disp_test_1",
+            queuedJobId = "q_1",
+            bolNumber = "BOL-9001",
+            source = JobSource.SPOT_BOARD,
+            title = "Aviation Turbine Fuel Delivery",
+            cargoSummary = "1 Tanker · 42,000 lbs · Jet-A",
+            origin = "Refinery Bay",
+            destination = "Regional Airfield",
+            driverId = "driver_1",
+            driverName = "Marcus Vance",
+            driverWageDollars = 280,
+            truckId = "aero_sleeper",
+            truckUnit = "TRK-01",
+            distanceMiles = 120,
+            weightLbs = 42_000,
+            etaMinutesTotal = 90,
+            etaMinutesRemaining = 45,
+            grossPayoutDollars = 4200,
+            estimatedFuelBurnGal = 18f,
+            progressFraction = 0.5f,
+            status = com.example.data.DispatchJobStatus.EN_ROUTE,
+        )
+        kotlinx.coroutines.runBlocking { jobEngineRepo.startDispatch(null, activeJob) }
+
+        val simulationController = JobSimulationController(
+            jobEngineRepository = jobEngineRepo,
+            companyRepository = companyRepo,
+            garageRepository = garageRepo,
+            cityHallRepository = cityHallRepo,
+        )
+        val dispatchVm = DispatchViewModel(
+            companyRepository = companyRepo,
+            garageRepository = garageRepo,
+            cityHallRepository = cityHallRepo,
+            jobEngineRepository = jobEngineRepo,
+            simulationController = simulationController,
+        )
+
+        composeRule.setContent {
+            val state by dispatchVm.uiState.collectAsStateWithLifecycle()
+            HighwayTruckerTheme {
+                DispatchScreen(
+                    uiState = state,
+                    onSelectTab = dispatchVm::selectTab,
+                    onOpenAssignSheet = dispatchVm::openAssignSheet,
+                    onOpenSpotPicker = dispatchVm::openAssignSheet,
+                    onCloseAssignSheet = dispatchVm::closeAssignSheet,
+                    onSelectTruck = dispatchVm::selectAssignmentTruck,
+                    onSelectDriver = dispatchVm::selectAssignmentDriver,
+                    onConfirmDispatch = dispatchVm::confirmDispatch,
+                    onAdvanceMinutes = dispatchVm::advanceSimulationMinutes,
+                    onCompleteRouteNow = dispatchVm::completeRouteNow,
+                    onDismissNotice = dispatchVm::dismissNotice,
+                    onExit = {},
+                    onBookLtlJob = dispatchVm::bookLtlJob,
+                    onRefreshLtlManifest = dispatchVm::refreshLtlManifest,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dispatch_screen").assertIsDisplayed()
+
+        // Switch to Active Fleet tab and check LiveTelemetryRouteCard
+        composeRule.onNodeWithTag("dispatch_tab_active").performClick()
+        composeRule.onNodeWithTag("live_telemetry_card_disp_test_1").assertIsDisplayed()
+
+        // Switch to Terminal LTL tab
+        composeRule.onNodeWithTag("dispatch_tab_terminal_ltl").performClick()
+        composeRule.onNodeWithTag("dispatch_refresh_ltl_button").assertIsDisplayed()
     }
 }
 
@@ -716,6 +915,29 @@ private class FakeCompanyRepository : CompanyRepository {
         return profile
     }
 
+    override suspend fun renameCompany(rawName: String): Boolean {
+        val cur = state.value ?: return false
+        val normalized = DataStoreCompanyRepository.normalizeCompanyName(rawName)
+        if (normalized.length < 2) return false
+        state.value = cur.copy(name = normalized, initials = DataStoreCompanyRepository.computeCompanyInitials(normalized))
+        return true
+    }
+
+    override suspend fun updatePolicies(
+        governorCapMph: Int,
+        serviceAlertThresholdPct: Int,
+        fuelSurchargePassThrough: Boolean,
+        dotComplianceMode: String,
+    ) {
+        val cur = state.value ?: return
+        state.value = cur.copy(
+            governorCapMph = governorCapMph,
+            serviceAlertThresholdPct = serviceAlertThresholdPct,
+            fuelSurchargePassThrough = fuelSurchargePassThrough,
+            dotComplianceMode = dotComplianceMode,
+        )
+    }
+
     override suspend fun spendCapital(amountDollars: Int): Boolean =
         purchaseAsset(costDollars = amountDollars, rigDelta = 0)
 
@@ -733,6 +955,13 @@ private class FakeCompanyRepository : CompanyRepository {
             rigCount = (profile.rigCount + rigDelta).coerceAtLeast(1),
         )
         return true
+    }
+
+    override suspend fun advanceDay(): Int {
+        val profile = state.value ?: return 1
+        val next = profile.day + 1
+        state.value = profile.copy(day = next)
+        return next
     }
 
     override suspend fun clearCompany() {
@@ -764,6 +993,22 @@ private class FakeGarageRepository : GarageRepository {
         state.value = state.value.copy(trucks = trucks, fuelStorage = fuelStorage)
     }
 
+    override suspend fun saveSpareParts(inventory: Map<String, Int>) {
+        state.value = state.value.copy(sparePartsInventory = inventory)
+    }
+
+    override suspend fun saveTrucksTrailersAndParts(
+        trucks: List<GarageTruck>,
+        trailers: List<GarageTrailer>,
+        sparePartsInventory: Map<String, Int>,
+    ) {
+        state.value = state.value.copy(
+            trucks = trucks,
+            trailers = trailers,
+            sparePartsInventory = sparePartsInventory,
+        )
+    }
+
     override suspend fun addPurchasedTruck(truck: GarageTruck) {
         state.value = state.value.copy(trucks = state.value.trucks + truck)
     }
@@ -772,3 +1017,55 @@ private class FakeGarageRepository : GarageRepository {
         state.value = state.value.copy(trailers = state.value.trailers + trailer)
     }
 }
+
+private class FakeJobEngineRepository : JobEngineRepository {
+    private val state = MutableStateFlow(PersistedJobEngineState())
+    val current: PersistedJobEngineState get() = state.value
+    override val jobEngineState: Flow<PersistedJobEngineState> = state
+
+    override suspend fun enqueueJob(job: QueuedFreightJob): Boolean {
+        val dup = state.value.queuedJobs.any { it.externalRefId == job.externalRefId }
+        if (dup) return false
+        state.value = state.value.copy(queuedJobs = listOf(job) + state.value.queuedJobs)
+        return true
+    }
+
+    override suspend fun startDispatch(queuedJobId: String?, dispatch: DispatchedJob) {
+        state.value = state.value.copy(
+            queuedJobs = if (queuedJobId != null) state.value.queuedJobs.filterNot { it.id == queuedJobId } else state.value.queuedJobs,
+            activeDispatches = listOf(dispatch) + state.value.activeDispatches,
+        )
+    }
+
+    override suspend fun updateActiveDispatches(dispatches: List<DispatchedJob>) {
+        state.value = state.value.copy(activeDispatches = dispatches)
+    }
+
+    override suspend fun completeDispatch(dispatchId: String, record: CompletedJobRecord) {
+        state.value = state.value.copy(
+            activeDispatches = state.value.activeDispatches.filterNot { it.id == dispatchId },
+            completedJobs = listOf(record) + state.value.completedJobs,
+            accruedIftaFuelTaxDollars = state.value.accruedIftaFuelTaxDollars + record.iftaTaxDollars,
+            accruedMileageTaxDollars = state.value.accruedMileageTaxDollars + record.mileageTaxDollars,
+            totalRevenueDollars = state.value.totalRevenueDollars + record.grossPayoutDollars,
+            totalExpensesDollars = state.value.totalExpensesDollars + record.fuelCostDollars + record.driverWageDollars,
+        )
+    }
+
+    override suspend fun addHiredDriver(driver: com.example.ui.garage.FleetDriver) {
+        state.value = state.value.copy(hiredDrivers = state.value.hiredDrivers + driver)
+    }
+
+    override suspend fun recordTaxesSettled() {
+        state.value = state.value.copy(accruedIftaFuelTaxDollars = 0, accruedMileageTaxDollars = 0)
+    }
+
+    override suspend fun recordExpense(amountDollars: Int) {
+        state.value = state.value.copy(totalExpensesDollars = state.value.totalExpensesDollars + amountDollars)
+    }
+
+    override suspend fun clearAll() {
+        state.value = PersistedJobEngineState()
+    }
+}
+

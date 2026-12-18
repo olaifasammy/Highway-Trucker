@@ -31,20 +31,20 @@ enum class TruckChassisType(
     AERO_SLEEPER(
         storageKey = "aero_sleeper",
         drawableRes = R.drawable.img_truck_aero_sleeper,
-        aspectRatio = 560f / 272f,
-        cabWallRatio = 0.415f,
+        aspectRatio = 720f / 328f,
+        cabWallRatio = 0.343f,
     ),
     HEAVY_HAULER(
         storageKey = "heavy_hauler",
         drawableRes = R.drawable.img_truck_heavy_hauler,
-        aspectRatio = 560f / 257f,
-        cabWallRatio = 0.398f,
+        aspectRatio = 720f / 350f,
+        cabWallRatio = 0.329f,
     ),
     US_EXTREME_TRIDEM(
         storageKey = "us_extreme_tridem",
         drawableRes = R.drawable.img_truck_us_extreme_tridem,
-        aspectRatio = 580f / 265f,
-        cabWallRatio = 0.435f,
+        aspectRatio = 720f / 341f,
+        cabWallRatio = 0.547f,
     ),
     EURO_AERO_CABOVER(
         storageKey = "euro_aero_cabover",
@@ -494,61 +494,61 @@ enum class VehicleLivery(
         label = "Amber Gold",
         accentColor = HighwayGold,
         bodyCoatColor = Color(0xFFD97706),
-        tintR = 1.18f,
-        tintG = 0.88f,
-        tintB = 0.42f,
+        tintR = 1.15f,
+        tintG = 0.78f,
+        tintB = 0.18f,
     ),
     COBALT_FLEET(
         storageKey = "cobalt_fleet",
         label = "Cobalt Blue",
         accentColor = Color(0xFF38BDF8),
         bodyCoatColor = Color(0xFF1D4ED8),
-        tintR = 0.56f,
-        tintG = 0.82f,
-        tintB = 1.24f,
+        tintR = 0.26f,
+        tintG = 0.56f,
+        tintB = 1.18f,
     ),
     CRIMSON_HEAVY(
         storageKey = "crimson_heavy",
         label = "Copper Crimson",
         accentColor = Color(0xFFF97316),
         bodyCoatColor = Color(0xFFB91C1C),
-        tintR = 1.22f,
-        tintG = 0.56f,
-        tintB = 0.48f,
+        tintR = 1.16f,
+        tintG = 0.28f,
+        tintB = 0.24f,
     ),
     ARCTIC_REEFER(
         storageKey = "arctic_reefer",
         label = "Arctic Cyan",
         accentColor = Color(0xFF22D3EE),
         bodyCoatColor = Color(0xFF0891B2),
-        tintR = 0.68f,
-        tintG = 1.04f,
-        tintB = 1.16f,
+        tintR = 0.28f,
+        tintG = 0.92f,
+        tintB = 1.08f,
     ),
     GRAPHITE_STEALTH(
         storageKey = "graphite_stealth",
         label = "Graphite Slate",
         accentColor = Color(0xFFA78BFA),
         bodyCoatColor = Color(0xFF334155),
-        tintR = 0.64f,
-        tintG = 0.68f,
-        tintB = 0.78f,
+        tintR = 0.42f,
+        tintG = 0.46f,
+        tintB = 0.55f,
     ),
     TITANIUM_CHEM(
         storageKey = "titanium_chem",
         label = "Emerald Titanium",
         accentColor = Color(0xFF17B26A),
         bodyCoatColor = Color(0xFF047857),
-        tintR = 0.62f,
-        tintG = 1.08f,
-        tintB = 0.78f,
+        tintR = 0.24f,
+        tintG = 0.88f,
+        tintB = 0.54f,
     );
 
     fun toColorFilter(): ColorFilter? {
         if (this == FACTORY_STANDARD) return null
-        // Semi-desaturated metallic shift preserves dark rubber tires, glass & chrome highlights
-        // while strongly shifting cab/sleeper paint to the selected fleet coat.
-        val desat = 0.42f
+        // High-desaturation metallic coat tint shifts silver-white factory panels cleanly
+        // into rich fleet paint while keeping dark grilles, windows & shadows naturally dark.
+        val desat = 0.94f
         val inv = 1f - desat
         val lumR = 0.299f * desat
         val lumG = 0.587f * desat
@@ -1318,6 +1318,7 @@ data class GarageUiState(
     val drivers: List<FleetDriver> = defaultFleetDrivers(),
     val fuelStorage: FuelStorageState = FuelStorageState(),
     val fuelStorageTab: FuelStorageTab = FuelStorageTab.FUEL_ISLAND,
+    val sparePartsInventory: Map<String, Int> = emptyMap(),
     val statusNotice: String? = null,
 ) {
     val avgTruckCondition: Int

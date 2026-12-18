@@ -29,7 +29,8 @@ import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Garage
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LocalGasStation
-import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -71,6 +73,9 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HighwayGold
 import com.example.ui.theme.NightBase
 import com.example.ui.theme.TextPrimary
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private data class HqRoadVehicle(
@@ -86,10 +91,21 @@ private data class HqRoadVehicle(
     var isBraking: Boolean = false,
 )
 
+private data class HqYardVehicle(
+    val waypoints: List<Offset>,
+    var progress: Float,
+    val speedPerSec: Float,
+    val kind: VehicleKind,
+    val isTractorOnly: Boolean,
+    val bodyColor: Color,
+    val trailerColor: Color = Color(0xFFE2E8F0),
+)
+
 /**
- * Realistic 2D top-down Trucking HQ Terminal Compound connected via a bold
- * left-hand-drive city arterial road directly to a 4-lane Interstate Highway
- * along the coastal edge.
+ * Realistic 2D top-down Trucking HQ Terminal Compound with:
+ * - Segregated Executive Company Office & Dispatch Terminal with walkways & tree belts
+ * - Open 4-bay Outside Garages where real semis park and pull in/out dynamically
+ * - Live animated semi-trucks & staff sedans circulating through weighbridge gate & arterial road
  */
 @Composable
 fun HqCompound2dCanvas(
@@ -131,7 +147,7 @@ fun HqCompound2dCanvas(
 
     val arterialRoadY = 0.775f
     val highwayCenterX = 0.905f
-    val gateJunctionX = 0.49f
+    val gateJunctionX = 0.490f
 
     var signalPhase by remember { mutableStateOf(SignalPhase.EW_GREEN) }
     var frameTick by remember { mutableIntStateOf(0) }
@@ -149,6 +165,89 @@ fun HqCompound2dCanvas(
             HqRoadVehicle(TravelDirection.EAST, arterialRoadY, isHighway = false, laneIndex = 0, progress = 0.62f, speedPerSec = 0.019f, kind = VehicleKind.SEDAN, bodyColor = Color(0xFFE2E8F0)),
             HqRoadVehicle(TravelDirection.WEST, arterialRoadY, isHighway = false, laneIndex = 0, progress = 0.76f, speedPerSec = 0.017f, kind = VehicleKind.BUS, bodyColor = Color(0xFF0284C7)),
             HqRoadVehicle(TravelDirection.WEST, arterialRoadY, isHighway = false, laneIndex = 0, progress = 0.28f, speedPerSec = 0.018f, kind = VehicleKind.SUV, bodyColor = Color(0xFFF87171)),
+        )
+    }
+
+    // Live HQ Yard Fleet & Staff Vehicles pulling in/out of Outside Garages, Weighbridge, Fuel Island & Staff Lot
+    val yardVehicles = remember {
+        mutableStateListOf(
+            // 1. Outbound Company Semi pulling out of Outside Garages Bay 4 -> Weighbridge Scale -> East Arterial
+            HqYardVehicle(
+                waypoints = listOf(
+                    Offset(0.742f, 0.432f),
+                    Offset(0.742f, 0.512f),
+                    Offset(0.466f, 0.512f),
+                    Offset(0.466f, 0.700f),
+                    Offset(0.466f, 0.762f),
+                    Offset(0.815f, 0.762f),
+                ),
+                progress = 0.08f,
+                speedPerSec = 0.042f,
+                kind = VehicleKind.SEMI_TRUCK,
+                isTractorOnly = false,
+                bodyColor = HighwayGold,
+                trailerColor = Color(0xFFF1F5F9),
+            ),
+            // 2. Inbound Company Semi returning from West Arterial -> Gatehouse -> Fuel Island & North Loop
+            HqYardVehicle(
+                waypoints = listOf(
+                    Offset(0.055f, 0.762f),
+                    Offset(0.515f, 0.762f),
+                    Offset(0.515f, 0.512f),
+                    Offset(0.790f, 0.512f),
+                    Offset(0.790f, 0.345f),
+                    Offset(0.280f, 0.345f),
+                ),
+                progress = 0.34f,
+                speedPerSec = 0.036f,
+                kind = VehicleKind.SEMI_TRUCK,
+                isTractorOnly = false,
+                bodyColor = ElectricCyan,
+                trailerColor = Color(0xFFCBD5E1),
+            ),
+            // 3. Yard Spotter / Bobtail Tractor circling between Outside Garages, Workshop & Storage
+            HqYardVehicle(
+                waypoints = listOf(
+                    Offset(0.348f, 0.512f),
+                    Offset(0.348f, 0.345f),
+                    Offset(0.795f, 0.345f),
+                    Offset(0.795f, 0.512f),
+                    Offset(0.348f, 0.512f),
+                ),
+                progress = 0.52f,
+                speedPerSec = 0.055f,
+                kind = VehicleKind.SEMI_TRUCK,
+                isTractorOnly = true,
+                bodyColor = Color(0xFFF79009),
+            ),
+            // 4. Staff SUV departing Employee Car Lot -> Arterial West
+            HqYardVehicle(
+                waypoints = listOf(
+                    Offset(0.265f, 0.688f),
+                    Offset(0.398f, 0.688f),
+                    Offset(0.398f, 0.788f),
+                    Offset(0.055f, 0.788f),
+                ),
+                progress = 0.16f,
+                speedPerSec = 0.062f,
+                kind = VehicleKind.SUV,
+                isTractorOnly = false,
+                bodyColor = Color(0xFF60A5FA),
+            ),
+            // 5. Staff Sedan arriving from Arterial East -> Employee Car Lot
+            HqYardVehicle(
+                waypoints = listOf(
+                    Offset(0.780f, 0.788f),
+                    Offset(0.414f, 0.788f),
+                    Offset(0.414f, 0.688f),
+                    Offset(0.185f, 0.688f),
+                ),
+                progress = 0.60f,
+                speedPerSec = 0.058f,
+                kind = VehicleKind.SEDAN,
+                isTractorOnly = false,
+                bodyColor = Color(0xFFE2E8F0),
+            ),
         )
     }
 
@@ -196,6 +295,12 @@ fun HqCompound2dCanvas(
                         v.progress = next
                     }
                 }
+
+                for (i in yardVehicles.indices) {
+                    val yv = yardVehicles[i]
+                    yv.progress = (yv.progress + yv.speedPerSec * dt) % 1.0f
+                }
+
                 frameTick++
             }
         }
@@ -292,37 +397,41 @@ fun HqCompound2dCanvas(
                     strokeWidth = 2.4f * uiScale,
                 )
 
-                // Random Neighboring City / Industrial Buildings around HQ so compound feels embedded in city!
+                // Neighboring urban blocks around HQ compound
                 drawNeighboringUrbanBlocks(tl, mapW, mapH, uiScale)
 
-                // 2. Main Fenced Trucking Terminal Compound Yard (x: 0.09..0.83, y: 0.19..0.72)
-                val yardLeft = tl.x + mapW * 0.09f
-                val yardTop = tl.y + mapH * 0.19f
-                val yardW = mapW * 0.74f
-                val yardH = mapH * 0.53f
+                // 2. Main Fenced Trucking Terminal Compound Yard (x: 0.085..0.825, y: 0.175..0.728)
+                val yardLeft = tl.x + mapW * 0.085f
+                val yardTop = tl.y + mapH * 0.175f
+                val yardW = mapW * 0.740f
+                val yardH = mapH * 0.553f
 
                 drawRoundRect(Color(0xFF1D232C), Offset(yardLeft, yardTop), Size(yardW, yardH), CornerRadius(10f * uiScale))
-                // Heavy concrete maintenance & loading aprons
-                drawRoundRect(Color(0xFF28303C), Offset(tl.x + mapW * 0.115f, tl.y + mapH * 0.21f), Size(mapW * 0.705f, mapH * 0.16f), CornerRadius(6f * uiScale))
-                drawRoundRect(Color(0xFF262D38), Offset(tl.x + mapW * 0.56f, tl.y + mapH * 0.53f), Size(mapW * 0.26f, mapH * 0.17f), CornerRadius(6f * uiScale))
 
-                // 3. One-Way Counter-Clockwise Truck Circulation Loop & Trailer Staging Bays
-                drawYardCirculationAndBays(tl, mapW, mapH, uiScale)
+                // Rear concrete service apron & front fuel bay pad
+                drawRoundRect(Color(0xFF28303C), Offset(tl.x + mapW * 0.105f, tl.y + mapH * 0.188f), Size(mapW * 0.705f, mapH * 0.145f), CornerRadius(6f * uiScale))
+                drawRoundRect(Color(0xFF252D38), Offset(tl.x + mapW * 0.585f, tl.y + mapH * 0.535f), Size(mapW * 0.225f, mapH * 0.178f), CornerRadius(6f * uiScale))
 
-                // 4. Segregated Employee & Visitor Car Lot (Front-Left outside heavy truck flow!)
+                // 3. Paved Concrete Pedestrian Walkways, Plaza Courtyards & Zebra Crosswalks
+                drawConcreteWalkwaysAndCrosswalks(tl, mapW, mapH, uiScale)
+
+                // 4. Counter-Clockwise Truck Circulation Loop & Fuel Island Lane
+                drawYardCirculationAndFuelApron(tl, mapW, mapH, uiScale)
+
+                // 5. Segregated Employee & Visitor Car Lot (Front-Left below Company Office walkway)
                 drawStripedParkingLot(
-                    topLeft = Offset(tl.x + mapW * 0.13f, tl.y + mapH * 0.672f),
-                    size = Size(mapW * 0.24f, mapH * 0.036f),
+                    topLeft = Offset(tl.x + mapW * 0.115f, tl.y + mapH * 0.670f),
+                    size = Size(mapW * 0.245f, mapH * 0.042f),
                     stallsCount = 6,
                     verticalStalls = true,
                     scale = uiScale,
-                    parkedCarIndices = listOf(0, 1, 3, 4),
+                    parkedCarIndices = listOf(0, 1, 3, 5),
                 )
 
-                // 5. Main Gatehouse & Weighbridge Scale Pad
+                // 6. Main Gatehouse, Weighbridge Scale Pad & Fuel Island Rig
                 drawGatehouseAndScale(tl, mapW, mapH, uiScale)
 
-                // 6. Bold LHT City Arterial Road + 4-Lane Interstate Highway
+                // 7. Bold LHT City Arterial Road + 4-Lane Interstate Highway
                 val roadThick = 22f * uiScale
                 val hwW = 46f * uiScale
                 drawCompoundArterialAndHighway(
@@ -339,14 +448,7 @@ fun HqCompound2dCanvas(
                     scale = uiScale,
                 )
 
-                // 7. Parked Realistic Semi-Trucks & Solo Tractors in Yard Staging Bays & Fuel Apron
-                drawParkedSemiRig(Offset(tl.x + mapW * 0.43f, tl.y + mapH * 0.44f), TravelDirection.NORTH, HighwayGold, Color(0xFFE2E8F0), uiScale * 0.78f)
-                drawParkedSemiRig(Offset(tl.x + mapW * 0.49f, tl.y + mapH * 0.44f), TravelDirection.NORTH, ElectricCyan, Color(0xFFCBD5E1), uiScale * 0.78f)
-                drawParkedSemiRig(Offset(tl.x + mapW * 0.55f, tl.y + mapH * 0.44f), TravelDirection.NORTH, Color(0xFF17B26A), Color(0xFFF1F5F9), uiScale * 0.78f)
-                drawParkedTractorCabOnly(Offset(tl.x + mapW * 0.66f, tl.y + mapH * 0.415f), TravelDirection.NORTH, Color(0xFFF79009), uiScale * 0.82f)
-                drawParkedSemiRig(Offset(tl.x + mapW * 0.695f, tl.y + mapH * 0.688f), TravelDirection.EAST, Color(0xFF0EA5E9), Color(0xFFE2E8F0), uiScale * 0.74f)
-
-                // 8. Realistic Textured 2D Rooftop HQ Buildings (occupying their yard zones cleanly)
+                // 8. Realistic Textured 2D Rooftop HQ Buildings + Open 4-Bay Outside Garages
                 buildings.forEach { building ->
                     val isSelected = selectedBuilding?.type == building.type
                     drawRealisticHqBuildingRooftop(
@@ -360,7 +462,10 @@ fun HqCompound2dCanvas(
                     )
                 }
 
-                // 9. Perimeter Security Fence & High-Mast LED Yard Floodlights
+                // Parked Freight Rig fueling at Fuel Bay Apron
+                drawParkedSemiRig(Offset(tl.x + mapW * 0.705f, tl.y + mapH * 0.684f), TravelDirection.EAST, Color(0xFF0EA5E9), Color(0xFFE2E8F0), uiScale * 0.74f)
+
+                // 9. Perimeter Security Fence, High-Mast LED Yard Floodlights & Layered Tree Canopies
                 drawRoundRect(
                     color = Color(0xFF64748B).copy(alpha = 0.78f),
                     topLeft = Offset(yardLeft, yardTop),
@@ -368,14 +473,48 @@ fun HqCompound2dCanvas(
                     cornerRadius = CornerRadius(10f * uiScale),
                     style = Stroke(width = 2.0f * uiScale),
                 )
+                drawHqLandscapedTrees(tl, mapW, mapH, uiScale)
                 listOf(
-                    0.11f to 0.21f, 0.50f to 0.21f, 0.82f to 0.21f,
-                    0.11f to 0.54f, 0.53f to 0.47f, 0.82f to 0.70f,
+                    0.105f to 0.19f, 0.485f to 0.19f, 0.815f to 0.19f,
+                    0.105f to 0.525f, 0.585f to 0.520f, 0.815f to 0.71f,
                 ).forEach { (lx, ly) ->
                     drawStreetLamp(Offset(tl.x + mapW * lx, tl.y + mapH * ly), uiScale * 0.92f, Color(0xFFE0F2FE))
                 }
 
-                // 10. Live LHT Vehicles Locked Strictly to Pixel-Exact Lanes!
+                // 10. Live Animated HQ Yard Trucks & Staff Vehicles (drive out of Outside Garages & into Gate/Lots)
+                yardVehicles.forEach { yv ->
+                    val pose = samplePolylinePose(yv.waypoints, yv.progress)
+                    val screenPos = toScreen(pose.pos.x, pose.pos.y)
+                    val edgeAlpha = when {
+                        yv.progress < 0.05f -> (yv.progress / 0.05f).coerceIn(0f, 1f)
+                        yv.progress > 0.94f -> ((1f - yv.progress) / 0.06f).coerceIn(0f, 1f)
+                        else -> 1f
+                    }
+                    if (yv.kind == VehicleKind.SEMI_TRUCK && yv.isTractorOnly) {
+                        rotate(degrees = pose.angleDeg, pivot = screenPos) {
+                            drawParkedTractorCabOnly(
+                                center = screenPos,
+                                direction = TravelDirection.EAST,
+                                cabColor = yv.bodyColor.copy(alpha = edgeAlpha),
+                                scale = uiScale * 0.76f,
+                            )
+                        }
+                    } else {
+                        rotate(degrees = pose.angleDeg, pivot = screenPos) {
+                            drawRealisticVehicle(
+                                center = screenPos,
+                                direction = TravelDirection.EAST,
+                                kind = yv.kind,
+                                bodyColor = yv.bodyColor,
+                                trailerColor = yv.trailerColor,
+                                scale = uiScale * 0.74f,
+                                alpha = edgeAlpha,
+                            )
+                        }
+                    }
+                }
+
+                // 11. Live LHT Vehicles Locked Strictly to Pixel-Exact Arterial & Highway Lanes!
                 roadVehicles.forEach { v ->
                     val aveLaneOffset = roadThick * 0.25f
                     val pos = if (v.isHighway) {
@@ -421,7 +560,7 @@ fun HqCompound2dCanvas(
                     )
                 }
 
-                // 11. Top & Bottom Atmospheric Fog Fade so Highway Disappears Smoothly
+                // 12. Top & Bottom Atmospheric Fog Fade
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(Color(0xFF081622), Color(0xFF081622).copy(alpha = 0.72f), Color.Transparent),
@@ -467,6 +606,40 @@ fun HqCompound2dCanvas(
     }
 }
 
+private data class WaypointPose(
+    val pos: Offset,
+    val angleDeg: Float,
+)
+
+private fun samplePolylinePose(
+    waypoints: List<Offset>,
+    progress: Float,
+): WaypointPose {
+    if (waypoints.size < 2) return WaypointPose(waypoints.firstOrNull() ?: Offset.Zero, 0f)
+    val segLens = FloatArray(waypoints.size - 1)
+    var totalLen = 0f
+    for (i in 0 until waypoints.lastIndex) {
+        val d = hypot(waypoints[i + 1].x - waypoints[i].x, waypoints[i + 1].y - waypoints[i].y)
+        segLens[i] = d
+        totalLen += d
+    }
+    if (totalLen <= 1e-5f) return WaypointPose(waypoints.first(), 0f)
+    var target = progress.coerceIn(0f, 1f) * totalLen
+    for (i in segLens.indices) {
+        val seg = segLens[i]
+        if (target <= seg || i == segLens.lastIndex) {
+            val t = if (seg > 1e-5f) (target / seg).coerceIn(0f, 1f) else 0f
+            val a = waypoints[i]
+            val b = waypoints[i + 1]
+            val p = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+            val ang = (atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble()) * (180.0 / PI)).toFloat()
+            return WaypointPose(p, ang)
+        }
+        target -= seg
+    }
+    return WaypointPose(waypoints.last(), 0f)
+}
+
 private fun DrawScope.drawNeighboringUrbanBlocks(
     tl: Offset,
     mapW: Float,
@@ -476,42 +649,143 @@ private fun DrawScope.drawNeighboringUrbanBlocks(
     fun pos(nx: Float, ny: Float) = Offset(tl.x + mapW * nx, tl.y + mapH * ny)
     fun sz(nw: Float, nh: Float) = Size(mapW * nw, mapH * nh)
 
-    // North bordering industrial sheds & greenery
-    drawTexturedBuildingRoof(pos(0.10f, 0.148f), sz(0.18f, 0.032f), Color(0xFF334155), RoofStyle.CORRUGATED_STEEL, scale, addHvac = false)
-    drawTexturedBuildingRoof(pos(0.34f, 0.148f), sz(0.16f, 0.032f), Color(0xFF3B4352), RoofStyle.TAR_MEMBRANE, scale, addHvac = false)
-    drawTexturedBuildingRoof(pos(0.56f, 0.148f), sz(0.22f, 0.032f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale, addHvac = false)
+    // North bordering industrial sheds
+    drawTexturedBuildingRoof(pos(0.10f, 0.145f), sz(0.18f, 0.024f), Color(0xFF334155), RoofStyle.CORRUGATED_STEEL, scale, addHvac = false)
+    drawTexturedBuildingRoof(pos(0.34f, 0.145f), sz(0.16f, 0.024f), Color(0xFF3B4352), RoofStyle.TAR_MEMBRANE, scale, addHvac = false)
+    drawTexturedBuildingRoof(pos(0.56f, 0.145f), sz(0.22f, 0.024f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale, addHvac = false)
 
-    // South across arterial road: commercial shops, parking lot & apartment blocks
+    // South across arterial road: commercial shops, parking lot & logistics offices
     drawTexturedBuildingRoof(pos(0.08f, 0.818f), sz(0.17f, 0.050f), Color(0xFF475569), RoofStyle.PITCHED_SLATE, scale)
     drawStripedParkingLot(pos(0.265f, 0.818f), sz(0.14f, 0.050f), stallsCount = 5, verticalStalls = true, scale = scale, parkedCarIndices = listOf(0, 2, 4))
     drawTexturedBuildingRoof(pos(0.42f, 0.818f), sz(0.19f, 0.050f), Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale)
     drawTexturedBuildingRoof(pos(0.63f, 0.818f), sz(0.18f, 0.050f), Color(0xFF384152), RoofStyle.CORRUGATED_STEEL, scale)
-
-    // Street trees along yard perimeter
-    listOf(0.05f to 0.24f, 0.05f to 0.40f, 0.05f to 0.58f, 0.05f to 0.70f).forEach { (tx, ty) ->
-        drawCircle(Color(0xFF1A3A2E), 7f * scale, pos(tx, ty))
-        drawCircle(Color(0xFF234D3C), 4.2f * scale, pos(tx, ty))
-    }
 }
 
-private fun DrawScope.drawYardCirculationAndBays(
+private fun DrawScope.drawConcreteWalkwaysAndCrosswalks(
     tl: Offset,
     mapW: Float,
     mapH: Float,
     scale: Float,
 ) {
-    drawLaneArrow(Offset(tl.x + mapW * 0.51f, tl.y + mapH * 0.525f), TravelDirection.EAST, scale * 0.85f)
-    drawLaneArrow(Offset(tl.x + mapW * 0.79f, tl.y + mapH * 0.445f), TravelDirection.NORTH, scale * 0.85f)
-    drawLaneArrow(Offset(tl.x + mapW * 0.51f, tl.y + mapH * 0.375f), TravelDirection.WEST, scale * 0.85f)
-    drawLaneArrow(Offset(tl.x + mapW * 0.38f, tl.y + mapH * 0.465f), TravelDirection.SOUTH, scale * 0.85f)
+    val walkColor = Color(0xFF495464)
+    val jointColor = Color(0xFF28313D)
 
-    // Trailer Staging Grid (3 semi bays at 0.43, 0.49, 0.55)
-    val stallColor = HighwayGold.copy(alpha = 0.48f)
-    for (i in 0..3) {
-        val sx = tl.x + mapW * (0.40f + i * 0.06f)
-        drawLine(stallColor, Offset(sx, tl.y + mapH * 0.405f), Offset(sx, tl.y + mapH * 0.48f), 1.1f * scale)
+    // Front plaza concrete promenade linking Company Office -> Dispatch Terminal -> Staff Lot -> Fuel Office
+    val plazaTop = tl.y + mapH * 0.651f
+    val plazaH = mapH * 0.014f
+    val plazaLeft = tl.x + mapW * 0.105f
+    val plazaRight = tl.x + mapW * 0.795f
+    drawRoundRect(
+        color = walkColor,
+        topLeft = Offset(plazaLeft, plazaTop),
+        size = Size(plazaRight - plazaLeft, plazaH),
+        cornerRadius = CornerRadius(2f * scale),
+    )
+    val joints = 14
+    for (j in 1 until joints) {
+        val jx = plazaLeft + (plazaRight - plazaLeft) * (j / joints.toFloat())
+        drawLine(jointColor, Offset(jx, plazaTop), Offset(jx, plazaTop + plazaH), 0.75f * scale)
     }
-    drawLine(stallColor, Offset(tl.x + mapW * 0.40f, tl.y + mapH * 0.405f), Offset(tl.x + mapW * 0.58f, tl.y + mapH * 0.405f), 1.1f * scale)
+
+    // North-south concrete pedestrian paths between Company Office / Storage & Dispatch / Outside Garages
+    val pathXs = listOf(0.338f, 0.586f)
+    pathXs.forEach { pxNorm ->
+        val px = tl.x + mapW * pxNorm
+        val pw = mapW * 0.014f
+        drawRect(walkColor, Offset(px, tl.y + mapH * 0.372f), Size(pw, mapH * 0.285f))
+    }
+
+    // Crisp White Zebra Crosswalk stripes where pedestrian paths cross the truck drive lane (y = 0.502..0.526)
+    listOf(0.345f, 0.593f).forEach { cxNorm ->
+        val cx = tl.x + mapW * cxNorm
+        for (s in 0..3) {
+            val sy = tl.y + mapH * (0.496f + s * 0.010f)
+            drawRect(
+                color = Color.White.copy(alpha = 0.52f),
+                topLeft = Offset(cx - 4.5f * scale, sy),
+                size = Size(9f * scale, 2.0f * scale),
+            )
+        }
+    }
+
+    // Zebra crosswalk across the Gatehouse entrance lane
+    val gateWalkY = tl.y + mapH * 0.734f
+    for (s in 0..5) {
+        val sx = tl.x + mapW * (0.440f + s * 0.018f)
+        drawRect(
+            color = Color.White.copy(alpha = 0.48f),
+            topLeft = Offset(sx, gateWalkY),
+            size = Size(2.4f * scale, 5.5f * scale),
+        )
+    }
+}
+
+private fun DrawScope.drawHqLandscapedTrees(
+    tl: Offset,
+    mapW: Float,
+    mapH: Float,
+    scale: Float,
+) {
+    // Rich layered canopies along green avenue median, office courtyard planters & seawall edge
+    val treeCoords = listOf(
+        // West tree avenue
+        Triple(0.045f, 0.22f, 1.05f),
+        Triple(0.048f, 0.34f, 0.95f),
+        Triple(0.045f, 0.48f, 1.10f),
+        Triple(0.048f, 0.61f, 0.92f),
+        Triple(0.046f, 0.71f, 1.00f),
+        // North compound green screen
+        Triple(0.28f, 0.168f, 0.75f),
+        Triple(0.51f, 0.168f, 0.72f),
+        Triple(0.79f, 0.168f, 0.78f),
+        // Company Office landscaped plaza planters
+        Triple(0.102f, 0.660f, 0.80f),
+        Triple(0.326f, 0.660f, 0.78f),
+        Triple(0.382f, 0.660f, 0.72f),
+        // East seawall perimeter trees
+        Triple(0.822f, 0.28f, 0.85f),
+        Triple(0.822f, 0.46f, 0.88f),
+        Triple(0.822f, 0.62f, 0.82f),
+        // South boulevard greenery
+        Triple(0.055f, 0.835f, 0.92f),
+        Triple(0.608f, 0.840f, 0.85f),
+    )
+    treeCoords.forEach { (nx, ny, sizeMult) ->
+        val c = Offset(tl.x + mapW * nx, tl.y + mapH * ny)
+        val r = 6.2f * scale * sizeMult
+        // Soft directional foliage shadow
+        drawCircle(Color.Black.copy(alpha = 0.34f), r * 1.08f, Offset(c.x + 2.0f * scale, c.y + 2.4f * scale))
+        // Deep forest shadow crown
+        drawCircle(Color(0xFF133A27), r, c)
+        // Mid emerald layered lobes
+        drawCircle(Color(0xFF1D5B3C), r * 0.78f, Offset(c.x - r * 0.18f, c.y - r * 0.14f))
+        drawCircle(Color(0xFF236E48), r * 0.56f, Offset(c.x + r * 0.18f, c.y - r * 0.18f))
+        // Moonlit leaf highlight crown
+        drawCircle(Color(0xFF34D399).copy(alpha = 0.32f), r * 0.35f, Offset(c.x - r * 0.20f, c.y - r * 0.24f))
+    }
+}
+
+private fun DrawScope.drawYardCirculationAndFuelApron(
+    tl: Offset,
+    mapW: Float,
+    mapH: Float,
+    scale: Float,
+) {
+    // Lane directional arrows along North rear lane, West mid aisle, and Front Dispatch/Fuel lane
+    drawLaneArrow(Offset(tl.x + mapW * 0.48f, tl.y + mapH * 0.512f), TravelDirection.EAST, scale * 0.82f)
+    drawLaneArrow(Offset(tl.x + mapW * 0.68f, tl.y + mapH * 0.512f), TravelDirection.EAST, scale * 0.82f)
+    drawLaneArrow(Offset(tl.x + mapW * 0.79f, tl.y + mapH * 0.425f), TravelDirection.NORTH, scale * 0.80f)
+    drawLaneArrow(Offset(tl.x + mapW * 0.52f, tl.y + mapH * 0.345f), TravelDirection.WEST, scale * 0.82f)
+    drawLaneArrow(Offset(tl.x + mapW * 0.348f, tl.y + mapH * 0.435f), TravelDirection.SOUTH, scale * 0.80f)
+
+    // Subtle yellow curb guidance line around fuel apron
+    drawRoundRect(
+        color = Color(0xFF17B26A).copy(alpha = 0.28f),
+        topLeft = Offset(tl.x + mapW * 0.625f, tl.y + mapH * 0.664f),
+        size = Size(mapW * 0.165f, mapH * 0.042f),
+        cornerRadius = CornerRadius(3f * scale),
+        style = Stroke(1.0f * scale),
+    )
 }
 
 private fun DrawScope.drawGatehouseAndScale(
@@ -521,19 +795,19 @@ private fun DrawScope.drawGatehouseAndScale(
     scale: Float,
 ) {
     val gateLeft = tl.x + mapW * 0.435f
-    val gateTop = tl.y + mapH * 0.68f
-    val gateW = mapW * 0.11f
-    val gateH = mapH * 0.075f
+    val gateTop = tl.y + mapH * 0.668f
+    val gateW = mapW * 0.115f
+    val gateH = mapH * 0.088f
     drawRect(Color(0xFF252D39), Offset(gateLeft, gateTop), Size(gateW, gateH))
 
-    // Weighbridge Scale Platform
-    drawRoundRect(Color(0xFF475569), Offset(tl.x + mapW * 0.445f, tl.y + mapH * 0.692f), Size(mapW * 0.036f, mapH * 0.042f), CornerRadius(2f * scale))
-    drawRoundRect(HighwayGold.copy(alpha = 0.65f), Offset(tl.x + mapW * 0.445f, tl.y + mapH * 0.692f), Size(mapW * 0.036f, mapH * 0.042f), CornerRadius(2f * scale), style = Stroke(1.1f * scale))
+    // Outbound Weighbridge Scale Platform
+    drawRoundRect(Color(0xFF475569), Offset(tl.x + mapW * 0.445f, tl.y + mapH * 0.684f), Size(mapW * 0.036f, mapH * 0.042f), CornerRadius(2f * scale))
+    drawRoundRect(HighwayGold.copy(alpha = 0.72f), Offset(tl.x + mapW * 0.445f, tl.y + mapH * 0.684f), Size(mapW * 0.036f, mapH * 0.042f), CornerRadius(2f * scale), style = Stroke(1.1f * scale))
 
-    // Gatehouse security booth
-    drawRoundRect(Color(0xFF3B4758), Offset(tl.x + mapW * 0.486f, tl.y + mapH * 0.704f), Size(mapW * 0.014f, mapH * 0.022f), CornerRadius(2f * scale))
-    drawLine(HighwayGold, Offset(tl.x + mapW * 0.44f, tl.y + mapH * 0.716f), Offset(tl.x + mapW * 0.48f, tl.y + mapH * 0.716f), 1.6f * scale)
-    drawLine(HighwayGold, Offset(tl.x + mapW * 0.505f, tl.y + mapH * 0.716f), Offset(tl.x + mapW * 0.545f, tl.y + mapH * 0.716f), 1.6f * scale)
+    // Gatehouse security booth & dual barrier arms
+    drawRoundRect(Color(0xFF3B4758), Offset(tl.x + mapW * 0.486f, tl.y + mapH * 0.696f), Size(mapW * 0.015f, mapH * 0.024f), CornerRadius(2f * scale))
+    drawLine(HighwayGold, Offset(tl.x + mapW * 0.44f, tl.y + mapH * 0.708f), Offset(tl.x + mapW * 0.48f, tl.y + mapH * 0.708f), 1.6f * scale)
+    drawLine(HighwayGold, Offset(tl.x + mapW * 0.506f, tl.y + mapH * 0.708f), Offset(tl.x + mapW * 0.545f, tl.y + mapH * 0.708f), 1.6f * scale)
 }
 
 private fun DrawScope.drawCompoundArterialAndHighway(
@@ -605,12 +879,52 @@ private fun DrawScope.drawRealisticHqBuildingRooftop(
     val sz = Size(bw, bh)
 
     when (building.type) {
-        HqBuildingType.DISPATCH_OFFICE -> {
-            drawTexturedBuildingRoof(pos, sz, Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, accentTrim = ElectricCyan)
-            drawRoundRect(ElectricCyan.copy(alpha = 0.28f), Offset(left + bw * 0.34f, top + bh * 0.24f), Size(bw * 0.32f, bh * 0.48f), CornerRadius(2.5f * scale))
+        HqBuildingType.COMPANY_OFFICE -> {
+            drawTexturedBuildingRoof(pos, sz, Color(0xFF2E3C4F), RoofStyle.GLASS_ATRIUM, scale, accentTrim = ElectricCyan, elevation = 1.25f)
+            // Architectural glass lobby atrium & rooftop skylight mullions
+            drawRoundRect(ElectricCyan.copy(alpha = 0.24f), Offset(left + bw * 0.28f, top + bh * 0.22f), Size(bw * 0.44f, bh * 0.54f), CornerRadius(2.5f * scale))
             for (c in 0..1) {
-                drawRoundRect(Color(0xFF1E3A5F), Offset(left + bw * (0.08f + c * 0.11f), top + bh * 0.22f), Size(bw * 0.09f, bh * 0.56f), CornerRadius(1.2f * scale))
+                drawRoundRect(Color(0xFF1E3A5F), Offset(left + bw * (0.07f + c * 0.09f), top + bh * 0.24f), Size(bw * 0.07f, bh * 0.52f), CornerRadius(1.2f * scale))
             }
+        }
+
+        HqBuildingType.DISPATCH_TERMINAL -> {
+            drawTexturedBuildingRoof(pos, sz, Color(0xFF334155), RoofStyle.TAR_MEMBRANE, scale, accentTrim = Color(0xFF38BDF8), elevation = 1.15f)
+            // Operations command deck windows & radar/telemetry antenna dish
+            drawRoundRect(Color(0xFF38BDF8).copy(alpha = 0.26f), Offset(left + bw * 0.16f, top + bh * 0.24f), Size(bw * 0.54f, bh * 0.48f), CornerRadius(2.5f * scale))
+            drawCircle(Color(0xFF94A3B8), 3.6f * scale, Offset(left + bw * 0.84f, top + bh * 0.36f))
+            drawCircle(Color(0xFF38BDF8), 1.6f * scale, Offset(left + bw * 0.84f, top + bh * 0.36f))
+        }
+
+        HqBuildingType.OUTSIDE_GARAGES -> {
+            // Open-air concrete truck apron with 4 striped stalls & overhead steel canopy over rear half
+            drawRoundRect(
+                color = Color(0xFF28313E),
+                topLeft = pos,
+                size = sz,
+                cornerRadius = CornerRadius(4f * scale),
+            )
+            // Gold bay divider lines for 4 open staging bays
+            val bayLineColor = HighwayGold.copy(alpha = 0.55f)
+            for (i in 0..4) {
+                val sx = left + bw * (i / 4f)
+                drawLine(bayLineColor, Offset(sx, top + 2f * scale), Offset(sx, top + bh - 2f * scale), 1.2f * scale)
+            }
+            // Rear structural steel canopy roof over rear 34% of bays so parked semi noses stay visible
+            drawTexturedBuildingRoof(
+                topLeft = pos,
+                size = Size(bw, bh * 0.34f),
+                baseColor = Color(0xFF3B4558),
+                style = RoofStyle.CORRUGATED_STEEL,
+                scale = scale,
+                accentTrim = building.accentColor,
+                addHvac = false,
+                elevation = 0.9f,
+            )
+            // Park real trucks cleanly inside Bays 1, 2 & 3 (Bay 4 stays open for live animated departures!)
+            drawParkedSemiRig(Offset(left + bw * 0.125f, top + bh * 0.58f), TravelDirection.SOUTH, HighwayGold, Color(0xFFE2E8F0), scale * 0.72f)
+            drawParkedSemiRig(Offset(left + bw * 0.375f, top + bh * 0.58f), TravelDirection.SOUTH, ElectricCyan, Color(0xFFCBD5E1), scale * 0.72f)
+            drawParkedTractorCabOnly(Offset(left + bw * 0.625f, top + bh * 0.54f), TravelDirection.SOUTH, Color(0xFF17B26A), scale * 0.78f)
         }
 
         HqBuildingType.HEAVY_GARAGE -> {
@@ -640,13 +954,9 @@ private fun DrawScope.drawRealisticHqBuildingRooftop(
 
         HqBuildingType.FUEL_WASH_BAY -> {
             drawTexturedBuildingRoof(pos, sz, Color(0xFF1F4037), RoofStyle.CONCRETE_TERRACE, scale, accentTrim = Color(0xFF17B26A), addHvac = false)
-            drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + bw * 0.20f, top + bh * 0.30f), Size(bw * 0.22f, bh * 0.40f), CornerRadius(1.5f * scale))
-            drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + bw * 0.56f, top + bh * 0.30f), Size(bw * 0.22f, bh * 0.40f), CornerRadius(1.5f * scale))
-        }
-
-        HqBuildingType.FREIGHT_DOCK -> {
-            drawTexturedBuildingRoof(pos, sz, Color(0xFF334155), RoofStyle.CONCRETE_TERRACE, scale, accentTrim = Color(0xFF38BDF8))
-            drawRoundRect(Color(0xFF38BDF8).copy(alpha = 0.25f), Offset(left + bw * 0.15f, top + bh * 0.25f), Size(bw * 0.70f, bh * 0.50f), CornerRadius(2.0f * scale))
+            // Cylindrical bulk diesel storage tanks visible on concrete berm
+            drawBulkFuelTank(Offset(left + bw * 0.30f, top + bh * 0.50f), minOf(bw, bh) * 0.22f, scale * 0.85f)
+            drawBulkFuelTank(Offset(left + bw * 0.70f, top + bh * 0.50f), minOf(bw, bh) * 0.22f, scale * 0.85f)
         }
     }
 
@@ -714,10 +1024,11 @@ private fun HqBuildingTagPill(
 }
 
 private fun hqBuildingIcon(type: HqBuildingType): ImageVector = when (type) {
-    HqBuildingType.DISPATCH_OFFICE -> Icons.Rounded.Business
+    HqBuildingType.COMPANY_OFFICE -> Icons.Rounded.Business
+    HqBuildingType.DISPATCH_TERMINAL -> Icons.Rounded.Sensors
+    HqBuildingType.OUTSIDE_GARAGES -> Icons.Rounded.LocalShipping
     HqBuildingType.HEAVY_GARAGE -> Icons.Rounded.Garage
     HqBuildingType.SERVICE_WORKSHOP -> Icons.Rounded.Build
     HqBuildingType.PARTS_WAREHOUSE -> Icons.Rounded.Inventory2
     HqBuildingType.FUEL_WASH_BAY -> Icons.Rounded.LocalGasStation
-    HqBuildingType.FREIGHT_DOCK -> Icons.Rounded.Business
 }

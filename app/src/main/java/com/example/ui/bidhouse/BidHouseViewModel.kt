@@ -61,7 +61,8 @@ class BidHouseViewModel(
     private val companyRepository: CompanyRepository,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<BidHouseUiState>(BidHouseUiState(lots = buildInitialLots()))
+    private var auctionCycle: Int = 0
+    private val _uiState = MutableStateFlow<BidHouseUiState>(BidHouseUiState(lots = buildLots(cycle = 0)))
     val uiState: StateFlow<BidHouseUiState> = _uiState.asStateFlow()
 
     init {
@@ -93,6 +94,17 @@ class BidHouseViewModel(
 
     fun onDismissNotice() {
         _uiState.update { it.copy(notice = null) }
+    }
+
+    fun onRefreshAuctions() {
+        auctionCycle += 1
+        _uiState.update {
+            it.copy(
+                lots = buildLots(cycle = auctionCycle),
+                wonLotIds = emptySet(),
+                notice = "Auction Cycle #${auctionCycle + 1}: Fresh wholesale tractors & trailers brought onto the yard.",
+            )
+        }
     }
 
     fun onPlaceBid(lotId: String) {
@@ -209,15 +221,22 @@ class BidHouseViewModel(
         }
     }
 
-    private fun buildInitialLots(): List<AuctionLot> {
+    private fun buildLots(cycle: Int): List<AuctionLot> {
+        val bidders = listOf("Apex Logistics", "Valley Freight", "Harbor Carriers", "Summit Heavy", "Pacific Drayage")
         val usedTrucks: List<AuctionLot> = defaultTruckDealershipListings()
-            .filter { it.condition == ListingCondition.CERTIFIED_USED }
+            .filter {
+                if (cycle % 2 == 0) it.condition == ListingCondition.CERTIFIED_USED
+                else true
+            }
+            .take(5)
             .mapIndexed { idx: Int, listing: TruckListing ->
-                val startBid = (listing.basePriceDollars * 0.72).roundToInt()
-                val cond = 74 + ((idx * 7) % 16)
-                val miles = 210_000 + (idx * 65_000)
+                val discount = if (listing.condition == ListingCondition.CERTIFIED_USED) 0.72 - ((cycle % 3) * 0.03) else 0.78
+                val startBid = (listing.basePriceDollars * discount).roundToInt()
+                val buyout = if (listing.condition == ListingCondition.CERTIFIED_USED) listing.basePriceDollars else (listing.basePriceDollars * 0.90).roundToInt()
+                val cond = (74 + (((idx + cycle) * 7) % 18)).coerceIn(68, 95)
+                val miles = 165_000 + (((idx + cycle) % 6) * 58_000)
                 AuctionLot(
-                    id = "lot_trk_${listing.id}",
+                    id = "lot_trk_c${cycle}_${listing.id}",
                     isTruck = true,
                     truckListing = listing,
                     trailerListing = null as TrailerListing?,
@@ -226,32 +245,38 @@ class BidHouseViewModel(
                     conditionPercent = cond,
                     mileageLabel = "${miles / 1000}k mi",
                     currentBidDollars = startBid,
-                    buyoutDollars = listing.basePriceDollars,
+                    buyoutDollars = buyout,
                     bidIncrementDollars = 1_000,
-                    bidderName = if (idx % 2 == 0) "Apex Logistics" else "Valley Freight",
+                    bidderName = bidders[(idx + cycle) % bidders.size],
                     playerIsHighestBidder = false,
                     roundsRemaining = 3,
                 )
             }
 
         val usedTrailers: List<AuctionLot> = defaultTrailerListings()
-            .filter { it.condition == ListingCondition.CERTIFIED_USED }
+            .filter {
+                if (cycle % 2 == 0) it.condition == ListingCondition.CERTIFIED_USED
+                else true
+            }
+            .take(5)
             .mapIndexed { idx: Int, listing: TrailerListing ->
-                val startBid = (listing.priceDollars * 0.74).roundToInt()
-                val cond = 76 + ((idx * 6) % 15)
+                val discount = if (listing.condition == ListingCondition.CERTIFIED_USED) 0.74 - ((cycle % 3) * 0.03) else 0.80
+                val startBid = (listing.priceDollars * discount).roundToInt()
+                val buyout = if (listing.condition == ListingCondition.CERTIFIED_USED) listing.priceDollars else (listing.priceDollars * 0.90).roundToInt()
+                val cond = (76 + (((idx + cycle) * 6) % 17)).coerceIn(70, 96)
                 AuctionLot(
-                    id = "lot_trl_${listing.id}",
+                    id = "lot_trl_c${cycle}_${listing.id}",
                     isTruck = false,
                     truckListing = null as TruckListing?,
                     trailerListing = listing,
                     title = listing.name,
                     subtitle = "${listing.defaultCargoMode.title} · ${listing.capacityLabel}",
                     conditionPercent = cond,
-                    mileageLabel = "DOT ${18 + idx * 9}d",
+                    mileageLabel = "DOT ${18 + ((idx + cycle) % 5) * 9}d",
                     currentBidDollars = startBid,
-                    buyoutDollars = listing.priceDollars,
+                    buyoutDollars = buyout,
                     bidIncrementDollars = 500,
-                    bidderName = "Harbor Carriers",
+                    bidderName = bidders[(idx + cycle + 2) % bidders.size],
                     playerIsHighestBidder = false,
                     roundsRemaining = 3,
                 )

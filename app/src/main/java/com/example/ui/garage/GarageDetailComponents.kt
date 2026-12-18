@@ -188,11 +188,12 @@ internal fun TruckHeroBayCard(
                     label = "detail_truck_bay_x",
                 )
 
-                Image(
-                    painter = painterResource(id = truck.drawableRes),
+                TruckChassisSideView(
+                    chassisType = truck.chassisType,
+                    drawableRes = truck.drawableRes,
                     contentDescription = truck.name,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = truck.livery.toColorFilter(),
+                    livery = truck.livery,
+                    axleConfig = truck.axleConfig,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(bottom = floorPadding)

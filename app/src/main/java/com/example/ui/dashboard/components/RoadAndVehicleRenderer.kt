@@ -43,8 +43,8 @@ enum class RoofStyle {
 }
 
 /**
- * Draws realistic nocturnal ocean water with bathymetric depth, gentle wave crests,
- * moonlit water shimmer, and shoreline wake.
+ * Draws realistic nocturnal ocean water with deep shipping channel bathymetry,
+ * coastal shallows, gentle wave crests, and moonlit water shimmer.
  */
 fun DrawScope.drawRealisticWaterBackground(
     canvasWidth: Float,
@@ -56,32 +56,534 @@ fun DrawScope.drawRealisticWaterBackground(
     drawRect(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFF15364A),
-                Color(0xFF0E2535),
-                Color(0xFF081622),
+                Color(0xFF14384E),
+                Color(0xFF0C2334),
+                Color(0xFF06131E),
             ),
-            center = Offset(canvasWidth * 0.5f, canvasHeight * 0.5f),
-            radius = maxOf(canvasWidth, canvasHeight) * 0.72f,
+            center = Offset(canvasWidth * 0.42f, canvasHeight * 0.48f),
+            radius = maxOf(canvasWidth, canvasHeight) * 0.78f,
         ),
     )
 
-    // Subtle organic rolling wave crests across the water
-    val waveCount = 26
+    // Subtle deep-water shipping channel trench along west harbor approach
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFF05111B),
+                Color(0xFF091B29).copy(alpha = 0.85f),
+                Color.Transparent,
+            ),
+            startX = 0f,
+            endX = canvasWidth * 0.20f,
+        ),
+        topLeft = Offset.Zero,
+        size = Size(canvasWidth * 0.20f, canvasHeight),
+    )
+
+    // Organic rolling wave crests & moonlit surface ripples across the water
+    val waveCount = 30
     for (i in 0 until waveCount) {
         val baseY = (i / waveCount.toFloat()) * canvasHeight
-        val driftX = ((waterPhase * 42f * scale) + i * 37f) % (canvasWidth * 0.35f)
-        val segmentW = (28f + (i % 4) * 14f) * scale
+        val driftX = ((waterPhase * 38f * scale) + i * 41f) % (canvasWidth * 0.36f)
+        val segmentW = (24f + (i % 5) * 12f) * scale
         for (col in 0..4) {
             val sx = (col * canvasWidth * 0.24f + driftX + (i % 3) * 29f) % (canvasWidth + segmentW) - segmentW
-            val waveOffsetY = sin((waterPhase * 6.283f + i + col).toDouble()).toFloat() * 2.2f * scale
+            val waveOffsetY = sin((waterPhase * 6.283f + i * 0.8f + col).toDouble()).toFloat() * 1.8f * scale
             drawLine(
-                color = Color(0xFF38BDF8).copy(alpha = if ((i + col) % 3 == 0) 0.14f else 0.07f),
+                color = Color(0xFF38BDF8).copy(alpha = if ((i + col) % 3 == 0) 0.11f else 0.05f),
                 start = Offset(sx, baseY + waveOffsetY),
-                end = Offset(sx + segmentW, baseY + waveOffsetY + 1.5f * scale),
-                strokeWidth = 1.4f * scale,
+                end = Offset(sx + segmentW, baseY + waveOffsetY + 1.1f * scale),
+                strokeWidth = 1.15f * scale,
             )
         }
     }
+}
+
+/**
+ * Draws a true-proportion top-down Panamax container vessel moored along the quay,
+ * complete with pointed bulbous bow, flared hull, aft bridge superstructure,
+ * radar mast, lifeboats, and multi-row ISO container bays.
+ */
+fun DrawScope.drawPanamaxContainerShip(
+    center: Offset,
+    lengthPx: Float,
+    beamPx: Float,
+    scale: Float,
+    waterPhase: Float,
+) {
+    val halfL = lengthPx * 0.5f
+    val halfB = beamPx * 0.5f
+    val bowTipY = center.y - halfL
+    val sternY = center.y + halfL
+
+    // Subtle harbor water wake / hull disturbance around vessel
+    val wakeAlpha = 0.12f + 0.05f * sin((waterPhase * 6.283f).toDouble()).toFloat()
+    val wakePath = Path().apply {
+        moveTo(center.x, bowTipY - 6f * scale)
+        cubicTo(
+            center.x + halfB * 0.9f, bowTipY + lengthPx * 0.10f,
+            center.x + halfB + 4f * scale, bowTipY + lengthPx * 0.28f,
+            center.x + halfB + 3.5f * scale, sternY + 3f * scale,
+        )
+        lineTo(center.x - halfB - 3.5f * scale, sternY + 3f * scale)
+        cubicTo(
+            center.x - halfB - 4f * scale, bowTipY + lengthPx * 0.28f,
+            center.x - halfB * 0.9f, bowTipY + lengthPx * 0.10f,
+            center.x, bowTipY - 6f * scale,
+        )
+        close()
+    }
+    drawPath(wakePath, color = Color(0xFF7DD3FC).copy(alpha = wakeAlpha))
+
+    // Underwater hull shadow on port basin
+    val shadowPath = Path().apply {
+        moveTo(center.x + 3f * scale, bowTipY + 3f * scale)
+        cubicTo(
+            center.x + halfB + 4f * scale, bowTipY + lengthPx * 0.16f,
+            center.x + halfB + 4f * scale, sternY - lengthPx * 0.08f,
+            center.x + halfB * 0.72f + 3f * scale, sternY + 4f * scale,
+        )
+        lineTo(center.x - halfB * 0.72f + 3f * scale, sternY + 4f * scale)
+        cubicTo(
+            center.x - halfB + 3f * scale, sternY - lengthPx * 0.08f,
+            center.x - halfB + 3f * scale, bowTipY + lengthPx * 0.16f,
+            center.x + 3f * scale, bowTipY + 3f * scale,
+        )
+        close()
+    }
+    drawPath(shadowPath, color = Color.Black.copy(alpha = 0.42f))
+
+    // Main steel hull silhouette (pointed bow, parallel midship, tapered stern)
+    val hullPath = Path().apply {
+        moveTo(center.x, bowTipY)
+        cubicTo(
+            center.x + halfB * 0.88f, bowTipY + lengthPx * 0.10f,
+            center.x + halfB, bowTipY + lengthPx * 0.23f,
+            center.x + halfB, bowTipY + lengthPx * 0.30f,
+        )
+        lineTo(center.x + halfB, sternY - lengthPx * 0.10f)
+        quadraticTo(
+            center.x + halfB * 0.96f, sternY,
+            center.x + halfB * 0.65f, sternY,
+        )
+        lineTo(center.x - halfB * 0.65f, sternY)
+        quadraticTo(
+            center.x - halfB * 0.96f, sternY,
+            center.x - halfB, sternY - lengthPx * 0.10f,
+        )
+        lineTo(center.x - halfB, bowTipY + lengthPx * 0.30f)
+        cubicTo(
+            center.x - halfB, bowTipY + lengthPx * 0.23f,
+            center.x - halfB * 0.88f, bowTipY + lengthPx * 0.10f,
+            center.x, bowTipY,
+        )
+        close()
+    }
+    // Red-oxide boot-topping rim + dark slate hull deck
+    drawPath(hullPath, color = Color(0xFF991B1B))
+    drawPath(hullPath, color = Color(0xFF1E293B), style = Stroke(width = 1.6f * scale))
+
+    val innerDeckPath = Path().apply {
+        val inset = 1.8f * scale
+        val ib = (halfB - inset).coerceAtLeast(4f)
+        moveTo(center.x, bowTipY + inset * 1.4f)
+        cubicTo(
+            center.x + ib * 0.84f, bowTipY + lengthPx * 0.11f,
+            center.x + ib, bowTipY + lengthPx * 0.23f,
+            center.x + ib, bowTipY + lengthPx * 0.30f,
+        )
+        lineTo(center.x + ib, sternY - lengthPx * 0.10f)
+        quadraticTo(center.x + ib * 0.92f, sternY - inset, center.x + ib * 0.62f, sternY - inset)
+        lineTo(center.x - ib * 0.62f, sternY - inset)
+        quadraticTo(center.x - ib * 0.92f, sternY - inset, center.x - ib, sternY - lengthPx * 0.10f)
+        lineTo(center.x - ib, bowTipY + lengthPx * 0.30f)
+        cubicTo(
+            center.x - ib, bowTipY + lengthPx * 0.23f,
+            center.x - ib * 0.84f, bowTipY + lengthPx * 0.11f,
+            center.x, bowTipY + inset * 1.4f,
+        )
+        close()
+    }
+    drawPath(innerDeckPath, color = Color(0xFF283548))
+
+    // Forecastle deck anchor windlass & mooring lines to quay
+    drawCircle(Color(0xFF94A3B8), 1.4f * scale, Offset(center.x - halfB * 0.24f, bowTipY + lengthPx * 0.12f))
+    drawCircle(Color(0xFF94A3B8), 1.4f * scale, Offset(center.x + halfB * 0.24f, bowTipY + lengthPx * 0.12f))
+    drawLine(Color(0xFFE2E8F0).copy(alpha = 0.45f), Offset(center.x + halfB * 0.6f, bowTipY + lengthPx * 0.14f), Offset(center.x + halfB + 9f * scale, bowTipY + lengthPx * 0.10f), 0.9f * scale)
+    drawLine(Color(0xFFE2E8F0).copy(alpha = 0.45f), Offset(center.x + halfB * 0.7f, sternY - lengthPx * 0.08f), Offset(center.x + halfB + 9f * scale, sternY - lengthPx * 0.04f), 0.9f * scale)
+
+    // 4-bay x 3-column ISO Container stacks across midship deck
+    val containerPalette = listOf(
+        Color(0xFF0284C7),
+        Color(0xFFD97706),
+        Color(0xFF059669),
+        Color(0xFFDC2626),
+        Color(0xFF475569),
+        Color(0xFF0EA5E9),
+    )
+    val bayTopY = bowTipY + lengthPx * 0.22f
+    val bayTotalH = lengthPx * 0.50f
+    val bayCount = 5
+    val colCount = 3
+    val bayGap = 2.0f * scale
+    val colGap = 1.2f * scale
+    val deckW = beamPx * 0.78f
+    val deckLeft = center.x - deckW * 0.5f
+    val contW = (deckW - colGap * (colCount - 1)) / colCount
+    val contH = (bayTotalH - bayGap * (bayCount - 1)) / bayCount
+
+    for (b in 0 until bayCount) {
+        for (c in 0 until colCount) {
+            val cx = deckLeft + c * (contW + colGap)
+            val cy = bayTopY + b * (contH + bayGap)
+            val col = containerPalette[(b * 3 + c * 2) % containerPalette.size]
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.28f),
+                topLeft = Offset(cx + 0.8f * scale, cy + 1.0f * scale),
+                size = Size(contW, contH),
+                cornerRadius = CornerRadius(0.8f * scale),
+            )
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(cx, cy),
+                size = Size(contW, contH),
+                cornerRadius = CornerRadius(0.8f * scale),
+            )
+            // Subtle corrugated container rib highlight
+            drawLine(
+                color = Color.White.copy(alpha = 0.20f),
+                start = Offset(cx + 0.8f * scale, cy + contH * 0.5f),
+                end = Offset(cx + contW - 0.8f * scale, cy + contH * 0.5f),
+                strokeWidth = 0.7f * scale,
+            )
+        }
+    }
+
+    // Aft White Bridge Superstructure & Bridge Wings
+    val bridgeTop = bowTipY + lengthPx * 0.755f
+    val bridgeH = lengthPx * 0.135f
+    val bridgeW = beamPx * 0.86f
+    val bridgeLeft = center.x - bridgeW * 0.5f
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.35f),
+        topLeft = Offset(bridgeLeft + 1.2f * scale, bridgeTop + 1.5f * scale),
+        size = Size(bridgeW, bridgeH),
+        cornerRadius = CornerRadius(2f * scale),
+    )
+    drawRoundRect(
+        color = Color(0xFFF1F5F9),
+        topLeft = Offset(bridgeLeft, bridgeTop),
+        size = Size(bridgeW, bridgeH),
+        cornerRadius = CornerRadius(2f * scale),
+    )
+    // Bridge wing windows & funnel stack
+    drawRect(
+        color = Color(0xFF0F172A),
+        topLeft = Offset(bridgeLeft + 1.5f * scale, bridgeTop + 1.2f * scale),
+        size = Size(bridgeW - 3f * scale, bridgeH * 0.24f),
+    )
+    drawRoundRect(
+        color = Color(0xFFEA580C),
+        topLeft = Offset(center.x - beamPx * 0.14f, bridgeTop + bridgeH * 0.52f),
+        size = Size(beamPx * 0.28f, bridgeH * 0.42f),
+        cornerRadius = CornerRadius(1.5f * scale),
+    )
+    // Orange enclosed lifeboats on port & starboard davits
+    drawRoundRect(Color(0xFFF97316), Offset(bridgeLeft - 1.2f * scale, bridgeTop + bridgeH * 0.42f), Size(2.0f * scale, 4.5f * scale), CornerRadius(1f * scale))
+    drawRoundRect(Color(0xFFF97316), Offset(bridgeLeft + bridgeW - 0.8f * scale, bridgeTop + bridgeH * 0.42f), Size(2.0f * scale, 4.5f * scale), CornerRadius(1f * scale))
+}
+
+/**
+ * Draws a true-proportion top-down Bulk Fuel / Crude Tanker ship moored at Berth 2,
+ * with cargo manifold piping, central catwalk, pump room, and aft tanker bridge.
+ */
+fun DrawScope.drawBulkTankerShip(
+    center: Offset,
+    lengthPx: Float,
+    beamPx: Float,
+    scale: Float,
+    waterPhase: Float,
+) {
+    val halfL = lengthPx * 0.5f
+    val halfB = beamPx * 0.5f
+    val bowTipY = center.y - halfL
+    val sternY = center.y + halfL
+
+    val wakeAlpha = 0.11f + 0.04f * sin((waterPhase * 6.283f + 1.4f).toDouble()).toFloat()
+    val wakePath = Path().apply {
+        moveTo(center.x, bowTipY - 5f * scale)
+        cubicTo(
+            center.x + halfB * 0.9f, bowTipY + lengthPx * 0.12f,
+            center.x + halfB + 3.5f * scale, bowTipY + lengthPx * 0.30f,
+            center.x + halfB + 3f * scale, sternY + 2.5f * scale,
+        )
+        lineTo(center.x - halfB - 3f * scale, sternY + 2.5f * scale)
+        cubicTo(
+            center.x - halfB - 3.5f * scale, bowTipY + lengthPx * 0.30f,
+            center.x - halfB * 0.9f, bowTipY + lengthPx * 0.12f,
+            center.x, bowTipY - 5f * scale,
+        )
+        close()
+    }
+    drawPath(wakePath, color = Color(0xFF7DD3FC).copy(alpha = wakeAlpha))
+
+    val hullPath = Path().apply {
+        moveTo(center.x, bowTipY)
+        cubicTo(
+            center.x + halfB * 0.86f, bowTipY + lengthPx * 0.12f,
+            center.x + halfB, bowTipY + lengthPx * 0.25f,
+            center.x + halfB, bowTipY + lengthPx * 0.32f,
+        )
+        lineTo(center.x + halfB, sternY - lengthPx * 0.12f)
+        quadraticTo(center.x + halfB * 0.94f, sternY, center.x + halfB * 0.60f, sternY)
+        lineTo(center.x - halfB * 0.60f, sternY)
+        quadraticTo(center.x - halfB * 0.94f, sternY, center.x - halfB, sternY - lengthPx * 0.12f)
+        lineTo(center.x - halfB, bowTipY + lengthPx * 0.32f)
+        cubicTo(
+            center.x - halfB, bowTipY + lengthPx * 0.25f,
+            center.x - halfB * 0.86f, bowTipY + lengthPx * 0.12f,
+            center.x, bowTipY,
+        )
+        close()
+    }
+    drawPath(hullPath, color = Color(0xFF7F1D1D))
+    drawPath(hullPath, color = Color(0xFF1E293B), style = Stroke(width = 1.5f * scale))
+
+    // Crimson coated steel tanker main deck
+    val deckInset = 1.6f * scale
+    val ib = (halfB - deckInset).coerceAtLeast(3.5f)
+    val deckPath = Path().apply {
+        moveTo(center.x, bowTipY + deckInset * 1.4f)
+        cubicTo(center.x + ib * 0.84f, bowTipY + lengthPx * 0.13f, center.x + ib, bowTipY + lengthPx * 0.25f, center.x + ib, bowTipY + lengthPx * 0.32f)
+        lineTo(center.x + ib, sternY - lengthPx * 0.12f)
+        quadraticTo(center.x + ib * 0.90f, sternY - deckInset, center.x + ib * 0.56f, sternY - deckInset)
+        lineTo(center.x - ib * 0.56f, sternY - deckInset)
+        quadraticTo(center.x - ib * 0.90f, sternY - deckInset, center.x - ib, sternY - lengthPx * 0.12f)
+        lineTo(center.x - ib, bowTipY + lengthPx * 0.32f)
+        cubicTo(center.x - ib, bowTipY + lengthPx * 0.25f, center.x - ib * 0.84f, bowTipY + lengthPx * 0.13f, center.x, bowTipY + deckInset * 1.4f)
+        close()
+    }
+    drawPath(deckPath, color = Color(0xFF475569))
+
+    // Longitudinal deck manifold pipes & raised safety catwalk
+    val pipeTop = bowTipY + lengthPx * 0.20f
+    val pipeBot = bowTipY + lengthPx * 0.72f
+    drawLine(Color(0xFFF59E0B), Offset(center.x, pipeTop), Offset(center.x, pipeBot), 1.6f * scale)
+    drawLine(Color(0xFFCBD5E1), Offset(center.x - ib * 0.34f, pipeTop + 3f * scale), Offset(center.x - ib * 0.34f, pipeBot), 0.9f * scale)
+    drawLine(Color(0xFFCBD5E1), Offset(center.x + ib * 0.34f, pipeTop + 3f * scale), Offset(center.x + ib * 0.34f, pipeBot), 0.9f * scale)
+
+    // Cross-deck manifold & loading arm flanges connecting starboard side to quay
+    for (m in 0..3) {
+        val my = pipeTop + (pipeBot - pipeTop) * (0.20f + m * 0.22f)
+        drawLine(Color(0xFF94A3B8), Offset(center.x - ib * 0.65f, my), Offset(center.x + halfB + 6f * scale, my), 1.1f * scale)
+        drawCircle(Color(0xFFEF6820), 1.4f * scale, Offset(center.x - ib * 0.34f, my))
+        drawCircle(Color(0xFFEF6820), 1.4f * scale, Offset(center.x + ib * 0.34f, my))
+    }
+
+    // Mooring lines to Berth 2 quay
+    drawLine(Color(0xFFE2E8F0).copy(alpha = 0.45f), Offset(center.x + halfB * 0.55f, bowTipY + lengthPx * 0.14f), Offset(center.x + halfB + 9f * scale, bowTipY + lengthPx * 0.08f), 0.9f * scale)
+    drawLine(Color(0xFFE2E8F0).copy(alpha = 0.45f), Offset(center.x + halfB * 0.65f, sternY - lengthPx * 0.09f), Offset(center.x + halfB + 9f * scale, sternY - lengthPx * 0.03f), 0.9f * scale)
+
+    // White aft accommodation block & red funnel
+    val bridgeTop = bowTipY + lengthPx * 0.74f
+    val bridgeH = lengthPx * 0.14f
+    val bridgeW = beamPx * 0.82f
+    val bridgeLeft = center.x - bridgeW * 0.5f
+    drawRoundRect(Color(0xFFF1F5F9), Offset(bridgeLeft, bridgeTop), Size(bridgeW, bridgeH), CornerRadius(2f * scale))
+    drawRect(Color(0xFF0F172A), Offset(bridgeLeft + 1.4f * scale, bridgeTop + 1.1f * scale), Size(bridgeW - 2.8f * scale, bridgeH * 0.25f))
+    drawRoundRect(Color(0xFFDC2626), Offset(center.x - beamPx * 0.13f, bridgeTop + bridgeH * 0.50f), Size(beamPx * 0.26f, bridgeH * 0.40f), CornerRadius(1.4f * scale))
+}
+
+/**
+ * Draws an assisting harbor tugboat with bow fenders and twin-screw wake.
+ */
+fun DrawScope.drawHarborTugboat(
+    center: Offset,
+    direction: TravelDirection,
+    scale: Float,
+) {
+    rotate(degrees = direction.angleDeg, pivot = center) {
+        val len = 18f * scale
+        val wid = 8.4f * scale
+        val left = center.x - len * 0.5f
+        val top = center.y - wid * 0.5f
+        // Foam wake
+        drawLine(Color(0xFFBAE6FD).copy(alpha = 0.26f), Offset(left - 8f * scale, center.y - 2.0f * scale), Offset(left, center.y - 1.2f * scale), 1.4f * scale)
+        drawLine(Color(0xFFBAE6FD).copy(alpha = 0.26f), Offset(left - 8f * scale, center.y + 2.0f * scale), Offset(left, center.y + 1.2f * scale), 1.4f * scale)
+        // Red tug hull + black tire fender rim
+        drawRoundRect(Color(0xFF0F172A), Offset(left - 0.8f * scale, top - 0.8f * scale), Size(len + 1.6f * scale, wid + 1.6f * scale), CornerRadius(4f * scale))
+        drawRoundRect(Color(0xFFDC2626), Offset(left, top), Size(len, wid), CornerRadius(3.5f * scale))
+        // White wheelhouse
+        drawRoundRect(Color(0xFFF8FAFC), Offset(left + len * 0.42f, top + wid * 0.18f), Size(len * 0.34f, wid * 0.64f), CornerRadius(1.5f * scale))
+        drawRect(Color(0xFF0F172A), Offset(left + len * 0.64f, top + wid * 0.22f), Size(len * 0.08f, wid * 0.56f))
+    }
+}
+
+/**
+ * Draws a realistic Ship-to-Shore (STS) port gantry crane with steel legs on the quay
+ * and an articulated cantilever boom extending horizontally over the moored ship.
+ */
+fun DrawScope.drawStsGantryCrane(
+    quayEdgeX: Float,
+    centerY: Float,
+    boomReachLeft: Float,
+    backReachRight: Float,
+    scale: Float,
+    craneColor: Color = Color(0xFFEA580C),
+) {
+    val spanHalfY = 5.2f * scale
+    // Cast shadow onto quay and vessel
+    drawRect(
+        color = Color.Black.copy(alpha = 0.32f),
+        topLeft = Offset(quayEdgeX - boomReachLeft + 3f * scale, centerY - 2.2f * scale + 4f * scale),
+        size = Size(boomReachLeft + backReachRight, 4.4f * scale),
+    )
+
+    // Twin crane portal legs straddling quay crane rail
+    drawRect(craneColor.copy(alpha = 0.88f), Offset(quayEdgeX + 2f * scale, centerY - spanHalfY), Size(12f * scale, 2.4f * scale))
+    drawRect(craneColor.copy(alpha = 0.88f), Offset(quayEdgeX + 2f * scale, centerY + spanHalfY - 2.4f * scale), Size(12f * scale, 2.4f * scale))
+
+    // Main horizontal cantilever boom reaching out over ship
+    drawRect(
+        color = craneColor,
+        topLeft = Offset(quayEdgeX - boomReachLeft, centerY - 2.2f * scale),
+        size = Size(boomReachLeft + backReachRight, 4.4f * scale),
+    )
+    // Structural truss cross-bracing along boom
+    drawLine(Color.White.copy(alpha = 0.55f), Offset(quayEdgeX - boomReachLeft, centerY - 2.0f * scale), Offset(quayEdgeX + backReachRight, centerY - 2.0f * scale), 0.8f * scale)
+    drawLine(Color.White.copy(alpha = 0.55f), Offset(quayEdgeX - boomReachLeft, centerY + 2.0f * scale), Offset(quayEdgeX + backReachRight, centerY + 2.0f * scale), 0.8f * scale)
+
+    // Operator trolley cab suspended over ship bay
+    drawRoundRect(
+        color = Color(0xFFF8FAFC),
+        topLeft = Offset(quayEdgeX - boomReachLeft * 0.58f, centerY - 3.0f * scale),
+        size = Size(6.5f * scale, 6.0f * scale),
+        cornerRadius = CornerRadius(1.2f * scale),
+    )
+    // Apex A-frame machinery house
+    drawRoundRect(
+        color = Color(0xFFF1F5F9),
+        topLeft = Offset(quayEdgeX + 4.5f * scale, centerY - 3.8f * scale),
+        size = Size(7.5f * scale, 7.6f * scale),
+        cornerRadius = CornerRadius(1.2f * scale),
+    )
+}
+
+/**
+ * Draws a freight railroad spur (ballast bed, wooden ties, twin steel rails)
+ * plus optional intermodal container well-cars.
+ */
+fun DrawScope.drawRailSpurWithCars(
+    x: Float,
+    topY: Float,
+    bottomY: Float,
+    scale: Float,
+    carCenterYs: List<Float> = emptyList(),
+) {
+    val trackW = 8.5f * scale
+    // Gravel ballast bed
+    drawRect(
+        color = Color(0xFF282E38),
+        topLeft = Offset(x - trackW * 0.72f, topY),
+        size = Size(trackW * 1.44f, bottomY - topY),
+    )
+    // Wooden crossties
+    val tieStep = 4.2f * scale
+    var ty = topY + 2f * scale
+    while (ty < bottomY - 2f * scale) {
+        drawLine(Color(0xFF4B3F36), Offset(x - trackW * 0.58f, ty), Offset(x + trackW * 0.58f, ty), 1.3f * scale)
+        ty += tieStep
+    }
+    // Dual steel rails
+    drawLine(Color(0xFF94A3B8), Offset(x - trackW * 0.34f, topY), Offset(x - trackW * 0.34f, bottomY), 1.1f * scale)
+    drawLine(Color(0xFF94A3B8), Offset(x + trackW * 0.34f, topY), Offset(x + trackW * 0.34f, bottomY), 1.1f * scale)
+
+    // Intermodal railcars carrying 40' containers
+    val carColors = listOf(Color(0xFF0284C7), Color(0xFFD97706), Color(0xFF059669), Color(0xFFDC2626))
+    carCenterYs.forEachIndexed { idx, cy ->
+        val carW = 6.2f * scale
+        val carH = 21f * scale
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.4f),
+            topLeft = Offset(x - carW * 0.5f + 1.1f * scale, cy - carH * 0.5f + 1.3f * scale),
+            size = Size(carW, carH),
+            cornerRadius = CornerRadius(1.2f * scale),
+        )
+        drawRoundRect(
+            color = Color(0xFF334155),
+            topLeft = Offset(x - carW * 0.5f, cy - carH * 0.5f),
+            size = Size(carW, carH),
+            cornerRadius = CornerRadius(1.2f * scale),
+        )
+        drawRoundRect(
+            color = carColors[idx % carColors.size],
+            topLeft = Offset(x - carW * 0.42f, cy - carH * 0.44f),
+            size = Size(carW * 0.84f, carH * 0.88f),
+            cornerRadius = CornerRadius(0.9f * scale),
+        )
+    }
+}
+
+/**
+ * Draws a cylindrical bulk fuel / chemical storage tank with containment shadow & catwalk rim.
+ */
+fun DrawScope.drawBulkFuelTank(
+    center: Offset,
+    radius: Float,
+    scale: Float,
+    tankColor: Color = Color(0xFFE2E8F0),
+) {
+    drawCircle(Color.Black.copy(alpha = 0.38f), radius, Offset(center.x + 2.2f * scale, center.y + 2.8f * scale))
+    drawCircle(tankColor, radius, center)
+    drawCircle(Color(0xFF94A3B8), radius * 0.72f, center, style = Stroke(0.9f * scale))
+    drawCircle(Color(0xFF334155), radius * 0.20f, center)
+    drawLine(Color(0xFF64748B), Offset(center.x, center.y), Offset(center.x + radius * 0.85f, center.y), 1.1f * scale)
+}
+
+/**
+ * Draws a landscaped green urban park with tree canopies, walking paths, and shade shadows.
+ */
+fun DrawScope.drawLandscapedPark(
+    topLeft: Offset,
+    size: Size,
+    scale: Float,
+    treeOffsets: List<Pair<Float, Float>>,
+) {
+    drawRoundRect(
+        color = Color(0xFF1A3327),
+        topLeft = topLeft,
+        size = size,
+        cornerRadius = CornerRadius(5f * scale),
+    )
+    // Winding park footpath
+    drawLine(
+        color = Color(0xFF4B5563).copy(alpha = 0.65f),
+        start = Offset(topLeft.x + size.width * 0.12f, topLeft.y + size.height * 0.75f),
+        end = Offset(topLeft.x + size.width * 0.88f, topLeft.y + size.height * 0.25f),
+        strokeWidth = 2.0f * scale,
+    )
+    treeOffsets.forEach { (fx, fy) ->
+        val tc = Offset(topLeft.x + size.width * fx, topLeft.y + size.height * fy)
+        drawCircle(Color.Black.copy(alpha = 0.28f), 4.6f * scale, Offset(tc.x + 1.4f * scale, tc.y + 1.8f * scale))
+        drawCircle(Color(0xFF1F4E37), 4.4f * scale, tc)
+        drawCircle(Color(0xFF2D6A4F), 2.8f * scale, Offset(tc.x - 0.6f * scale, tc.y - 0.6f * scale))
+    }
+}
+
+/**
+ * Draws a rooftop or pad helipad with crisp safety ring and H marking.
+ */
+fun DrawScope.drawHelipad(
+    center: Offset,
+    radius: Float,
+    scale: Float,
+) {
+    drawCircle(Color(0xFF1E293B), radius, center)
+    drawCircle(HighwayGold.copy(alpha = 0.78f), radius * 0.85f, center, style = Stroke(1.2f * scale))
+    val hHalf = radius * 0.40f
+    drawLine(Color.White.copy(alpha = 0.85f), Offset(center.x - hHalf, center.y - hHalf), Offset(center.x - hHalf, center.y + hHalf), 1.3f * scale)
+    drawLine(Color.White.copy(alpha = 0.85f), Offset(center.x + hHalf, center.y - hHalf), Offset(center.x + hHalf, center.y + hHalf), 1.3f * scale)
+    drawLine(Color.White.copy(alpha = 0.85f), Offset(center.x - hHalf, center.y), Offset(center.x + hHalf, center.y), 1.3f * scale)
 }
 
 /**
@@ -640,12 +1142,13 @@ private fun DrawScope.drawSemiTruckTopDown(
     alpha: Float,
     isBraking: Boolean,
 ) {
-    val totalLen = 32f * scale
+    val totalLen = 34.5f * scale
     val wid = 8.8f * scale
     val left = c.x - totalLen / 2f
     val top = c.y - wid / 2f
 
-    val trailerLen = totalLen * 0.66f
+    // 1. Coupled 53' Semi-Trailer with drop shadow, panel ribs & tail lamps
+    val trailerLen = totalLen * 0.61f
     drawRoundRect(
         color = Color.Black.copy(alpha = 0.45f * alpha),
         topLeft = Offset(left + 1.4f * scale, top + 1.6f * scale),
@@ -660,47 +1163,41 @@ private fun DrawScope.drawSemiTruckTopDown(
     )
     for (i in 1..4) {
         val rx = left + trailerLen * (i * 0.20f)
-        drawLine(Color(0xFF64748B).copy(alpha = 0.38f * alpha), Offset(rx, top + 1f * scale), Offset(rx, top + wid - 1f * scale), 1f * scale)
+        drawLine(Color(0xFF64748B).copy(alpha = 0.36f * alpha), Offset(rx, top + 1f * scale), Offset(rx, top + wid - 1f * scale), 0.9f * scale)
     }
+
+    // 2. Fifth-Wheel Coupling Frame Bridge
     drawRect(
         color = Color(0xFF1E293B).copy(alpha = alpha),
-        topLeft = Offset(left + trailerLen - 0.5f * scale, c.y - 1.5f * scale),
-        size = Size(2.6f * scale, 3.0f * scale),
+        topLeft = Offset(left + trailerLen - 0.5f * scale, c.y - 1.7f * scale),
+        size = Size(3.0f * scale, 3.4f * scale),
     )
 
-    val cabLeft = left + trailerLen + 1.4f * scale
-    val cabLen = totalLen * 0.29f
-    val cabTop = top + 0.4f * scale
+    // 3. American Long-Hood Class 8 Tractor (Fifth-Wheel Rear Deck -> 72" Sleeper -> Cab -> Tapered Long Hood -> Chrome Grille)
+    val tractorLeft = left + trailerLen + 1.0f * scale
+    val tractorLen = totalLen * 0.35f
     val cabWid = wid - 0.8f * scale
-    drawRoundRect(
-        color = Color.Black.copy(alpha = 0.42f * alpha),
-        topLeft = Offset(cabLeft + 1.2f * scale, cabTop + 1.4f * scale),
-        size = Size(cabLen, cabWid),
-        cornerRadius = CornerRadius(2.0f * scale),
-    )
-    drawRoundRect(
-        color = cabColor.copy(alpha = alpha),
-        topLeft = Offset(cabLeft, cabTop),
-        size = Size(cabLen, cabWid),
-        cornerRadius = CornerRadius(2.0f * scale),
-    )
-    drawRoundRect(
-        color = Color(0xFF0F172A).copy(alpha = 0.95f * alpha),
-        topLeft = Offset(cabLeft + cabLen * 0.56f, cabTop + cabWid * 0.14f),
-        size = Size(cabLen * 0.20f, cabWid * 0.72f),
-        cornerRadius = CornerRadius(1.0f * scale),
-    )
-    drawCircle(Color(0xFF94A3B8).copy(alpha = alpha), 0.85f * scale, Offset(cabLeft + cabLen * 0.18f, cabTop + 1.0f * scale))
-    drawCircle(Color(0xFF94A3B8).copy(alpha = alpha), 0.85f * scale, Offset(cabLeft + cabLen * 0.18f, cabTop + cabWid - 1.0f * scale))
+    val cabTop = top + 0.4f * scale
 
-    val headX = cabLeft + cabLen
-    drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.95f * alpha), 1.1f * scale, Offset(headX, cabTop + cabWid * 0.22f))
-    drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.95f * alpha), 1.1f * scale, Offset(headX, cabTop + cabWid * 0.78f))
+    drawAmericanLongHoodTractorBody(
+        left = tractorLeft,
+        top = cabTop,
+        len = tractorLen,
+        wid = cabWid,
+        cabColor = cabColor,
+        scale = scale,
+        alpha = alpha,
+        includeFrameDeck = true,
+    )
+
+    val headX = tractorLeft + tractorLen
+    drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.95f * alpha), 1.05f * scale, Offset(headX, cabTop + cabWid * 0.20f))
+    drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.95f * alpha), 1.05f * scale, Offset(headX, cabTop + cabWid * 0.80f))
     val cone = Path().apply {
-        moveTo(headX, cabTop + cabWid * 0.16f)
+        moveTo(headX, cabTop + cabWid * 0.14f)
         lineTo(headX + 13f * scale, cabTop - 2.2f * scale)
         lineTo(headX + 13f * scale, cabTop + cabWid + 2.2f * scale)
-        lineTo(headX, cabTop + cabWid * 0.84f)
+        lineTo(headX, cabTop + cabWid * 0.86f)
         close()
     }
     drawPath(
@@ -716,6 +1213,125 @@ private fun DrawScope.drawSemiTruckTopDown(
     val tailRadius = if (isBraking) 1.6f * scale else 1.0f * scale
     drawCircle(Color(0xFFFF2E43).copy(alpha = tailAlpha * alpha), tailRadius, Offset(left, top + wid * 0.20f))
     drawCircle(Color(0xFFFF2E43).copy(alpha = tailAlpha * alpha), tailRadius, Offset(left, top + wid * 0.80f))
+}
+
+/**
+ * Draws an American long-hood tractor top-down facing EAST (+X).
+ * Geometry features fifth-wheel tandem deck, twin chrome stacks, contoured sleeper roof,
+ * split wrap-around windshield, sculpted tapered hood flanked by steer fenders, and chrome bumper/grille.
+ */
+private fun DrawScope.drawAmericanLongHoodTractorBody(
+    left: Float,
+    top: Float,
+    len: Float,
+    wid: Float,
+    cabColor: Color,
+    scale: Float,
+    alpha: Float,
+    includeFrameDeck: Boolean,
+) {
+    val cy = top + wid * 0.5f
+    val sleeveStart = if (includeFrameDeck) left + len * 0.20f else left + len * 0.14f
+    val hoodStart = left + len * 0.62f
+
+    // Exposed rear chassis frame deck & tandem tires behind sleeper
+    if (includeFrameDeck) {
+        drawRoundRect(
+            color = Color(0xFF1E293B).copy(alpha = alpha),
+            topLeft = Offset(left, cy - wid * 0.24f),
+            size = Size(len * 0.28f, wid * 0.48f),
+            cornerRadius = CornerRadius(1.0f * scale),
+        )
+        val tireColor = Color(0xFF0F1319).copy(alpha = alpha)
+        drawRect(tireColor, Offset(left + len * 0.03f, top + 0.2f * scale), Size(2.2f * scale, 1.3f * scale))
+        drawRect(tireColor, Offset(left + len * 0.15f, top + 0.2f * scale), Size(2.2f * scale, 1.3f * scale))
+        drawRect(tireColor, Offset(left + len * 0.03f, top + wid - 1.5f * scale), Size(2.2f * scale, 1.3f * scale))
+        drawRect(tireColor, Offset(left + len * 0.15f, top + wid - 1.5f * scale), Size(2.2f * scale, 1.3f * scale))
+        // Fifth wheel plate
+        drawCircle(Color(0xFF475569).copy(alpha = alpha), 1.3f * scale, Offset(left + len * 0.10f, cy))
+    }
+
+    // Cast ground shadow
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.42f * alpha),
+        topLeft = Offset(sleeveStart + 1.1f * scale, top + 1.3f * scale),
+        size = Size((left + len) - sleeveStart, wid),
+        cornerRadius = CornerRadius(2.0f * scale),
+    )
+
+    // Steer-axle sculpted fenders flanking the tapered hood
+    val fenderColor = cabColor.copy(alpha = alpha * 0.88f)
+    drawRoundRect(
+        color = fenderColor,
+        topLeft = Offset(hoodStart - 0.5f * scale, top + 0.15f * scale),
+        size = Size(len * 0.34f, wid * 0.22f),
+        cornerRadius = CornerRadius(1.4f * scale),
+    )
+    drawRoundRect(
+        color = fenderColor,
+        topLeft = Offset(hoodStart - 0.5f * scale, top + wid * 0.78f - 0.15f * scale),
+        size = Size(len * 0.34f, wid * 0.22f),
+        cornerRadius = CornerRadius(1.4f * scale),
+    )
+
+    // 72" Sleeper & main cab shell
+    drawRoundRect(
+        color = cabColor.copy(alpha = alpha),
+        topLeft = Offset(sleeveStart, top),
+        size = Size(hoodStart - sleeveStart + 1.0f * scale, wid),
+        cornerRadius = CornerRadius(1.8f * scale),
+    )
+
+    // Tapered American Long-Hood polygon extending to chrome bullnose grille
+    val hoodTopOuter = top + wid * 0.15f
+    val hoodBotOuter = top + wid * 0.85f
+    val noseTop = top + wid * 0.22f
+    val noseBot = top + wid * 0.78f
+    val noseX = left + len - 1.1f * scale
+    val hoodPath = Path().apply {
+        moveTo(hoodStart, hoodTopOuter)
+        lineTo(noseX, noseTop)
+        lineTo(noseX, noseBot)
+        lineTo(hoodStart, hoodBotOuter)
+        close()
+    }
+    drawPath(hoodPath, color = cabColor.copy(alpha = alpha))
+
+    // Center raised hood crown & aero air-intake crease
+    drawLine(
+        color = Color.White.copy(alpha = 0.28f * alpha),
+        start = Offset(hoodStart + 0.8f * scale, cy),
+        end = Offset(noseX - 0.6f * scale, cy),
+        strokeWidth = 1.2f * scale,
+    )
+
+    // Sleeper roof aerodynamic ridge & subtle wind deflector
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.14f * alpha),
+        topLeft = Offset(sleeveStart + 1.0f * scale, top + wid * 0.18f),
+        size = Size((hoodStart - sleeveStart) * 0.48f, wid * 0.64f),
+        cornerRadius = CornerRadius(1.1f * scale),
+    )
+
+    // Black raked split windshield at cab front
+    drawRoundRect(
+        color = Color(0xFF0F172A).copy(alpha = 0.96f * alpha),
+        topLeft = Offset(hoodStart - len * 0.12f, top + wid * 0.12f),
+        size = Size(len * 0.11f, wid * 0.76f),
+        cornerRadius = CornerRadius(1.0f * scale),
+    )
+
+    // Dual Chrome Vertical Exhaust Stacks tucked behind cab corners
+    drawCircle(Color(0xFFCBD5E1).copy(alpha = alpha), 0.95f * scale, Offset(sleeveStart + (hoodStart - sleeveStart) * 0.46f, top + 0.9f * scale))
+    drawCircle(Color(0xFFCBD5E1).copy(alpha = alpha), 0.95f * scale, Offset(sleeveStart + (hoodStart - sleeveStart) * 0.46f, top + wid - 0.9f * scale))
+
+    // Chrome Radiator Grille Crown & Heavy Front Bumper
+    drawRoundRect(
+        color = Color(0xFFE2E8F0).copy(alpha = 0.95f * alpha),
+        topLeft = Offset(noseX - 0.4f * scale, top + wid * 0.12f),
+        size = Size(1.5f * scale, wid * 0.76f),
+        cornerRadius = CornerRadius(0.7f * scale),
+    )
 }
 
 private fun DrawScope.drawCarLights(
@@ -873,13 +1489,20 @@ fun DrawScope.drawParkedTractorCabOnly(
     scale: Float,
 ) {
     rotate(degrees = direction.angleDeg, pivot = center) {
-        val len = 10.5f * scale
+        val len = 12.2f * scale
         val wid = 8.0f * scale
         val left = center.x - len / 2f
         val top = center.y - wid / 2f
-        drawRoundRect(Color.Black.copy(alpha = 0.35f), Offset(left + 1f * scale, top + 1.2f * scale), Size(len, wid), CornerRadius(1.8f * scale))
-        drawRoundRect(cabColor, Offset(left, top), Size(len, wid), CornerRadius(1.8f * scale))
-        drawRoundRect(Color(0xFF0F172A), Offset(left + len * 0.58f, top + wid * 0.14f), Size(len * 0.22f, wid * 0.72f), CornerRadius(1f * scale))
+        drawAmericanLongHoodTractorBody(
+            left = left,
+            top = top,
+            len = len,
+            wid = wid,
+            cabColor = cabColor,
+            scale = scale,
+            alpha = 0.98f,
+            includeFrameDeck = true,
+        )
     }
 }
 
