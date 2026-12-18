@@ -1,5 +1,10 @@
 package com.example.ui.dashboard.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -39,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,13 +52,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,11 +72,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.dashboard.CityBuilding
@@ -78,6 +86,7 @@ import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HighwayGold
 import com.example.ui.theme.NightBase
 import com.example.ui.theme.TextPrimary
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private data class CityTrafficAgent(
@@ -330,6 +339,9 @@ fun CityMapCanvas(
                 ),
             )
 
+            // 4b. City block pavement: each block between avenues gets its own tinted lot with a curb line
+            drawBlockPavement(tl, mapW, mapH, uiScale, hAvenues, vAvenues, highwayCenterX)
+
             // 5. Realistic Multi-Tier Urban Districts, Parks, Fuel Tank Farm & Landmarks
             drawRealisticCityDistricts(tl, mapW, mapH, uiScale, hqPulse)
 
@@ -442,6 +454,9 @@ fun CityMapCanvas(
                 }
             }
 
+            // 8b. Street trees along sidewalks
+            drawStreetTrees(tl, mapW, mapH, uiScale, hAvenues, vAvenues, hwX, hwW * 0.5f)
+
             // 9. Live LHT Vehicles Locked Strictly to Pixel-Exact Lanes
             agents.forEach { agent ->
                 val aveLaneOffset = roadThick * 0.25f
@@ -544,30 +559,190 @@ fun CityMapCanvas(
                 topLeft = Offset(0f, h * 0.84f),
                 size = Size(w, h * 0.16f),
             )
+            // 11. Exact roof anchor dots (selected / HQ get a soft halo)
+            buildings.forEach { b ->
+                val p = toScreen(b.mapX, b.mapY)
+                val isSel = selectedBuilding?.type == b.type
+                val isHq = b.type == CityBuildingType.COMPANY_HQ
+                if (isSel || isHq) {
+                    drawCircle(b.pinColor.copy(alpha = if (isSel) 0.30f else 0.10f + 0.22f * hqPulse), 10f * dpBase, p)
+                }
+                drawCircle(Color.Black.copy(alpha = 0.55f), 4.6f * dpBase, p)
+                drawCircle(b.pinColor, 3.2f * dpBase, p)
+            }
         }
 
-        // Sleek Tactical City Building Pins
-        buildings.forEach { building ->
-            val pinPos = toScreen(building.mapX, building.mapY)
-            val isSelected = selectedBuilding?.type == building.type
-            val isHq = building.type == CityBuildingType.COMPANY_HQ
-
-            Box(
-                modifier = Modifier.offset {
-                    IntOffset(
-                        x = (pinPos.x - with(density) { 58.dp.toPx() }).roundToInt(),
-                        y = (pinPos.y - with(density) { 26.dp.toPx() }).roundToInt(),
-                    )
-                },
-            ) {
-                CityBuildingPin(
+        // City building pins: icon-only badges when zoomed out or crowded, full name pills when there is room
+        val densityValue = density.density
+        val anchors = buildings.associate { it.type to toScreen(it.mapX, it.mapY) }
+        val fullLabelTypes = resolveFullLabels(
+            buildings = buildings,
+            anchors = anchors,
+            selectedType = selectedBuilding?.type,
+            zoom = scale,
+            d = densityValue,
+        )
+        val drawOrder = buildings.sortedWith(
+            compareBy<CityBuilding> { it.type == selectedBuilding?.type }
+                .thenBy { it.type == CityBuildingType.COMPANY_HQ }
+                .thenBy { it.hasNotification },
+        )
+        drawOrder.forEach { building ->
+            key(building.type) {
+                PositionedCityPin(
+                    anchor = anchors.getValue(building.type),
                     building = building,
-                    isSelected = isSelected,
-                    isHqHighlighted = isHq,
+                    isSelected = selectedBuilding?.type == building.type,
+                    isHq = building.type == CityBuildingType.COMPANY_HQ,
                     hqPulseAlpha = hqPulse,
+                    showLabel = building.type in fullLabelTypes,
                     onClick = { onBuildingClick(building) },
                 )
             }
+        }
+    }
+}
+
+private fun resolveFullLabels(
+    buildings: List<CityBuilding>,
+    anchors: Map<CityBuildingType, Offset>,
+    selectedType: CityBuildingType?,
+    zoom: Float,
+    d: Float,
+): Set<CityBuildingType> {
+    val order = buildings.sortedWith(
+        compareByDescending<CityBuilding> { it.type == selectedType }
+            .thenByDescending { it.type == CityBuildingType.COMPANY_HQ }
+            .thenByDescending { it.hasNotification },
+    )
+    val placed = mutableListOf<Rect>()
+    val full = mutableSetOf<CityBuildingType>()
+    for (b in order) {
+        val a = anchors.getValue(b.type)
+        val forced = b.type == selectedType || b.type == CityBuildingType.COMPANY_HQ
+        if (zoom >= 0.95f || forced) {
+            val wDp = (34f + b.name.length * 5.4f + if (b.hasNotification) 10f else 0f).coerceAtMost(176f)
+            val fullRect = Rect(a.x - wDp * d / 2f, a.y - 38f * d, a.x + wDp * d / 2f, a.y)
+            if (forced || placed.none { it.overlaps(fullRect) }) {
+                full += b.type
+                placed += fullRect
+                continue
+            }
+        }
+        val wDp = if (b.hasNotification) 42f else 30f
+        placed += Rect(a.x - wDp * d / 2f, a.y - 38f * d, a.x + wDp * d / 2f, a.y)
+    }
+    return full
+}
+
+@Composable
+private fun PositionedCityPin(
+    anchor: Offset,
+    building: CityBuilding,
+    isSelected: Boolean,
+    isHq: Boolean,
+    hqPulseAlpha: Float,
+    showLabel: Boolean,
+    onClick: () -> Unit,
+) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = (anchor.x - size.width / 2f).roundToInt(),
+                    y = (anchor.y - size.height).roundToInt(),
+                )
+            }
+            .onSizeChanged { size = it }
+            .alpha(if (size == IntSize.Zero) 0f else 1f),
+    ) {
+        CityBuildingPin(
+            building = building,
+            isSelected = isSelected,
+            isHqHighlighted = isHq,
+            hqPulseAlpha = hqPulseAlpha,
+            showLabel = showLabel,
+            onClick = onClick,
+        )
+    }
+}
+
+private fun DrawScope.drawBlockPavement(
+    tl: Offset,
+    mapW: Float,
+    mapH: Float,
+    scale: Float,
+    hAvenues: List<Float>,
+    vAvenues: List<Float>,
+    highwayCenterX: Float,
+) {
+    val inset = 12.5f * scale
+    val xBounds = listOf(vAvenues[0], highwayCenterX, vAvenues[1], vAvenues[2])
+    val tints = listOf(Color(0xFF18212C), Color(0xFF162231), Color(0xFF1D1F26))
+    for (xi in 0 until xBounds.size - 1) {
+        for (yi in 0 until hAvenues.size - 1) {
+            val left = tl.x + mapW * xBounds[xi] + if (xi != 1) inset else 0f
+            val right = tl.x + mapW * xBounds[xi + 1] - if (xi != 0) inset else 0f
+            val top = tl.y + mapH * hAvenues[yi] + inset
+            val bottom = tl.y + mapH * hAvenues[yi + 1] - inset
+            if (right <= left || bottom <= top) continue
+            val topLeft = Offset(left, top)
+            val sz = Size(right - left, bottom - top)
+            drawRoundRect(tints[xi], topLeft, sz, CornerRadius(4f * scale))
+            drawRoundRect(Color.White.copy(alpha = 0.07f), topLeft, sz, CornerRadius(4f * scale), style = Stroke(1.1f * scale))
+            drawRoundRect(
+                Color.Black.copy(alpha = 0.22f),
+                Offset(left + 2.2f * scale, top + 2.2f * scale),
+                Size(sz.width - 4.4f * scale, sz.height - 4.4f * scale),
+                CornerRadius(3f * scale),
+                style = Stroke(1.0f * scale),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawStreetTrees(
+    tl: Offset,
+    mapW: Float,
+    mapH: Float,
+    scale: Float,
+    hAvenues: List<Float>,
+    vAvenues: List<Float>,
+    hwX: Float,
+    hwHalf: Float,
+) {
+    val sideOffset = 11.1f * scale
+    val clear = 20f * scale
+    val step = 15f * scale
+    val r = 2.1f * scale
+    val vxPx = vAvenues.map { tl.x + mapW * it }
+    val hyPx = hAvenues.map { tl.y + mapH * it }
+    val left = tl.x + mapW * vAvenues.first()
+    val right = tl.x + mapW * vAvenues.last()
+    val top = tl.y + mapH * hAvenues.first()
+    val bottom = tl.y + mapH * hAvenues.last()
+
+    fun tree(c: Offset) {
+        drawCircle(Color.Black.copy(alpha = 0.30f), r * 1.05f, c + Offset(0.9f * scale, 1.1f * scale))
+        drawCircle(Color(0xFF1F6B45), r, c)
+        drawCircle(Color(0xFF34A06A).copy(alpha = 0.85f), r * 0.55f, c + Offset(-0.5f * scale, -0.5f * scale))
+    }
+
+    hyPx.forEach { y ->
+        var x = left + clear
+        while (x < right - clear) {
+            val blocked = abs(x - hwX) < hwHalf + 6f * scale || vxPx.any { abs(x - it) < clear }
+            if (!blocked) tree(Offset(x, y + sideOffset))
+            x += step
+        }
+    }
+    vxPx.forEach { x ->
+        var y = top + clear
+        while (y < bottom - clear) {
+            val blocked = hyPx.any { abs(y - it) < clear }
+            if (!blocked) tree(Offset(x - sideOffset, y))
+            y += step
         }
     }
 }
@@ -1024,31 +1199,32 @@ private fun CityBuildingPin(
     isSelected: Boolean,
     isHqHighlighted: Boolean,
     hqPulseAlpha: Float,
+    showLabel: Boolean,
     onClick: () -> Unit,
 ) {
+    val accent = isSelected || isHqHighlighted
     Column(
         modifier = Modifier
-            .minimumInteractiveComponentSize()
             .clickable(onClick = onClick)
             .testTag("city_pin_${building.type.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (isHqHighlighted) Color(0xF019202C) else Color(0xE60F141D),
+            shape = RoundedCornerShape(50),
+            color = if (isHqHighlighted) Color(0xF2141C28) else Color(0xEB0B121B),
             border = BorderStroke(
-                width = if (isSelected || isHqHighlighted) 1.4.dp else 1.dp,
-                color = if (isSelected || isHqHighlighted) building.pinColor.copy(alpha = 0.88f) else Color(0xFF2E3846),
+                width = if (accent) 1.4.dp else 0.8.dp,
+                color = if (accent) building.pinColor.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.14f),
             ),
-            shadowElevation = 6.dp,
+            shadowElevation = 3.dp,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                modifier = Modifier.padding(start = 4.dp, end = if (showLabel) 9.dp else 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
                         .background(building.pinColor.copy(alpha = if (isHqHighlighted) 0.95f else 0.22f))
                         .border(1.dp, building.pinColor.copy(alpha = 0.85f), CircleShape),
@@ -1058,21 +1234,27 @@ private fun CityBuildingPin(
                         imageVector = cityBuildingIcon(building.type),
                         contentDescription = building.name,
                         tint = if (isHqHighlighted) NightBase else building.pinColor,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(13.dp),
                     )
                 }
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = building.name,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        letterSpacing = 0.15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                AnimatedVisibility(
+                    visible = showLabel,
+                    enter = fadeIn() + expandHorizontally(),
+                    exit = fadeOut() + shrinkHorizontally(),
+                ) {
+                    Text(
+                        text = building.name,
+                        modifier = Modifier.padding(start = 6.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            letterSpacing = 0.1.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 if (building.hasNotification) {
                     Spacer(modifier = Modifier.width(4.dp))
                     Box(
@@ -1085,7 +1267,7 @@ private fun CityBuildingPin(
             }
         }
 
-        // Sleek tactical beacon stem pointing down to exact roof coordinate
+        // Stem pointing to the exact roof coordinate
         Canvas(modifier = Modifier.size(width = 8.dp, height = 6.dp)) {
             val path = Path().apply {
                 moveTo(0f, 0f)
@@ -1093,7 +1275,7 @@ private fun CityBuildingPin(
                 lineTo(size.width / 2f, size.height)
                 close()
             }
-            drawPath(path, color = if (isSelected || isHqHighlighted) building.pinColor else Color(0xFF2E3846))
+            drawPath(path, color = if (accent) building.pinColor else Color(0xFF3B4757))
         }
     }
 }
