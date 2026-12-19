@@ -32,37 +32,37 @@ enum class TruckChassisType(
         storageKey = "aero_sleeper",
         drawableRes = R.drawable.img_truck_aero_sleeper,
         aspectRatio = 720f / 328f,
-        cabWallRatio = 0.343f,
+        cabWallRatio = 0.355f,
     ),
     HEAVY_HAULER(
         storageKey = "heavy_hauler",
         drawableRes = R.drawable.img_truck_heavy_hauler,
         aspectRatio = 720f / 350f,
-        cabWallRatio = 0.329f,
+        cabWallRatio = 0.355f,
     ),
     US_EXTREME_TRIDEM(
         storageKey = "us_extreme_tridem",
         drawableRes = R.drawable.img_truck_us_extreme_tridem,
         aspectRatio = 720f / 341f,
-        cabWallRatio = 0.547f,
+        cabWallRatio = 0.420f,
     ),
     EURO_AERO_CABOVER(
         storageKey = "euro_aero_cabover",
         drawableRes = R.drawable.img_truck_euro_daf_cabover,
         aspectRatio = 580f / 353f,
-        cabWallRatio = 0.495f,
+        cabWallRatio = 0.460f,
     ),
     EURO_SCANDI_V8(
         storageKey = "euro_scandi_v8",
         drawableRes = R.drawable.img_truck_euro_scania_v8,
         aspectRatio = 580f / 323f,
-        cabWallRatio = 0.560f,
+        cabWallRatio = 0.525f,
     ),
     ASIA_HIGHWAY_CABOVER(
         storageKey = "asia_highway_cabover",
         drawableRes = R.drawable.img_truck_asia_cabover,
         aspectRatio = 580f / 326f,
-        cabWallRatio = 0.545f,
+        cabWallRatio = 0.505f,
     ),
 }
 
