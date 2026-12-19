@@ -1004,6 +1004,7 @@ data class GarageTruck(
     val oilQuarts: Float = 36f,
     val lifetimeGallonsBurned: Float = 0f,
     val lastTripMpg: Float? = null,
+    val deliveryEtaMinutes: Int = 0,
     val engineHealth: Int = 94,
     val tireHealth: Int = 86,
     val brakeHealth: Int = 91,
@@ -1074,6 +1075,9 @@ data class GarageTruck(
 
     val overallCondition: Int
         get() = TruckPartType.entries.map { partHealth(it) }.average().roundToInt()
+
+    val isInDelivery: Boolean
+        get() = deliveryEtaMinutes > 0
 
     val effectiveFuelCapacityGal: Int
         get() = baseFuelCapacityGal + installedUpgrades.sumOf { it.fuelCapBonusGal }
@@ -1233,6 +1237,7 @@ data class GarageTrailer(
     val axleBrakeHealth: Int = 88,
     val tireHealth: Int = 85,
     val dotDaysRemaining: Int = 45,
+    val deliveryEtaMinutes: Int = 0,
     val partHealths: Map<TrailerPartType, Int> = defaultTrailerPartMap(
         bodyHealth = bodyHealth,
         axleBrakeHealth = axleBrakeHealth,
@@ -1245,6 +1250,7 @@ data class GarageTrailer(
     val heightToTruckRatio: Float get() = bodyType.heightToTruckRatio
     val noseInsetRatio: Float get() = bodyType.noseInsetRatio
     val accentColor: Color get() = livery.accentColor
+    val isInDelivery: Boolean get() = deliveryEtaMinutes > 0
 
     fun partHealth(part: TrailerPartType): Int = partHealths[part] ?: when (part) {
         TrailerPartType.BODY_STRUCTURE, TrailerPartType.KINGPIN_LANDING_GEAR -> bodyHealth
@@ -1252,10 +1258,9 @@ data class GarageTrailer(
         TrailerPartType.TRAILER_TIRES -> tireHealth
     }
 
-    fun partRepairCost(part: TrailerPartType): Int {
+    val partRepairCost: (TrailerPartType) -> Int = { part ->
         val missing = (100 - partHealth(part)).coerceAtLeast(0)
-        if (missing == 0) return 0
-        return (missing * part.repairCostPerPoint).coerceAtLeast(25)
+        if (missing == 0) 0 else (missing * part.repairCostPerPoint).coerceAtLeast(25)
     }
 
     fun withUpdatedPart(part: TrailerPartType, newHealth: Int): GarageTrailer {
@@ -1306,7 +1311,7 @@ data class GarageUiState(
     val garageFilter: GarageTruckFilter = GarageTruckFilter.ALL,
     val selectedTruckId: String? = null,
     val selectedTruckTab: TruckDetailTab = TruckDetailTab.HITCH_DISPATCH,
-    val storageFilter: StorageTrailerFilter = StorageTrailerFilter.ALL,
+    val storageFilter: StorageTrailerFilter = StorageTrailerFilter.IN_STORAGE,
     val selectedTrailerId: String? = null,
     val selectedTrailerTab: TrailerDetailTab = TrailerDetailTab.ASSIGNMENT_CONFIG,
     val workshopFilter: WorkshopVehicleFilter = WorkshopVehicleFilter.ALL,

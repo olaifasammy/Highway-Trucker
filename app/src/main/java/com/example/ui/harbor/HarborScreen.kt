@@ -1,6 +1,7 @@
 package com.example.ui.harbor
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -320,41 +325,63 @@ private fun CustomsAndBondedTab(
 
 @Composable
 private fun ContractCard(contract: PortContract, onClaim: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = Color(0xFF12161E), border = BorderStroke(1.dp, PillBorder)) {
-        Column(modifier = Modifier.padding(14.dp)) {
+    var expanded by rememberSaveable(contract.id) { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF12161E),
+        border = BorderStroke(1.dp, if (expanded) ElectricCyan.copy(alpha = 0.5f) else PillBorder),
+    ) {
+        Column(modifier = Modifier.padding(11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.DirectionsBoat, null, tint = ElectricCyan, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.DirectionsBoat, null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(contract.vesselName, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                Spacer(modifier = Modifier.weight(1f))
-                Text("${contract.distanceMiles} mi · ${contract.timeLeftMinutes}m window", style = MaterialTheme.typography.labelSmall, color = HighwayGold)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(contract.containerId, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.ExtraBold)
-                    Text("${contract.cargoType.label} · ${contract.weightLbs} lbs · Needs ${contract.cargoType.recommendedTrailer.displayCategory}", style = MaterialTheme.typography.bodySmall, color = TextKicker)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(contract.containerId, style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp), color = TextPrimary, fontWeight = FontWeight.ExtraBold)
+                        if (contract.isBonded) {
+                            StatusChip(text = "BONDED", color = Color(0xFFF04438))
+                        }
+                    }
+                    Text(
+                        text = "${contract.destination} · ${contract.distanceMiles} mi · ${contract.cargoType.recommendedTrailer.displayCategory}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = TextSecondary,
+                    )
                 }
-                Text(formatCurrency(contract.payoutDollars), style = MaterialTheme.typography.titleLarge, color = HighwayGold, fontWeight = FontWeight.Bold)
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Place, null, tint = TextKicker, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(contract.destination, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                Spacer(modifier = Modifier.weight(1f))
-                if (contract.isBonded) {
-                    StatusChip(text = "BONDED", color = Color(0xFFF04438))
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(formatCurrency(contract.payoutDollars), style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp), color = HighwayGold, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = onClaim,
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color.Black),
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("claim_harbor_${contract.id}"),
                 ) {
-                    Text("Stage Dray", fontWeight = FontWeight.Bold)
+                    Text("Stage", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HorizontalDivider(color = PillBorder)
+                    Text(
+                        text = "Vessel: ${contract.vesselName} · Cargo: ${contract.cargoType.label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = "Weight: ${contract.weightLbs} lbs · Window: ${contract.timeLeftMinutes}m · Trailer: ${contract.cargoType.recommendedTrailer.displayCategory}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                    contract.cargoType.requiredPermit?.let { perm ->
+                        Text("Permit: ${perm.code} (${perm.title})", style = MaterialTheme.typography.labelSmall, color = HighwayGold)
+                    }
                 }
             }
         }

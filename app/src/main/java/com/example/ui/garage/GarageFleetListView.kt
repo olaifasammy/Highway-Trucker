@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Garage
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warehouse
@@ -82,6 +83,7 @@ internal fun GarageFleetListView(
     onSelectFilter: (GarageTruckFilter) -> Unit,
     onOpenTruck: (String) -> Unit,
     onOpenTruckWorkshop: (String) -> Unit,
+    onRefuelTruck: (String) -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -235,6 +237,7 @@ internal fun GarageFleetListView(
                         },
                         onOpenDetails = { onOpenTruck(truck.id) },
                         onOpenWorkshop = { onOpenTruckWorkshop(truck.id) },
+                        onRefuel = { onRefuelTruck(truck.id) },
                     )
                 }
 
@@ -409,6 +412,7 @@ private fun OwnedTruckListRow(
     onToggle: () -> Unit,
     onOpenDetails: () -> Unit,
     onOpenWorkshop: () -> Unit,
+    onRefuel: () -> Unit,
 ) {
     val condColor = conditionColor(truck.overallCondition)
     val driverShortName = assignedDriver?.name?.substringBefore(" ")
@@ -525,15 +529,15 @@ private fun OwnedTruckListRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val hitchLabel = if (attachedTrailer != null) {
-                            attachedTrailer.unitCode
-                        } else {
-                            "Solo"
+                        val hitchLabel = when {
+                            truck.isInDelivery -> "Transit ${truck.deliveryEtaMinutes}m"
+                            attachedTrailer != null -> attachedTrailer.unitCode
+                            else -> "Solo"
                         }
                         MicroStatusPill(
                             text = hitchLabel,
-                            accent = attachedTrailer?.accentColor ?: TextSecondary,
-                            icon = if (attachedTrailer != null) Icons.Rounded.Link else null,
+                            accent = if (truck.isInDelivery) HighwayGold else attachedTrailer?.accentColor ?: TextSecondary,
+                            icon = if (attachedTrailer != null && !truck.isInDelivery) Icons.Rounded.Link else null,
                         )
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -559,6 +563,13 @@ private fun OwnedTruckListRow(
                             color = condColor,
                             fontWeight = FontWeight.SemiBold,
                         )
+
+                        Text(
+                            text = "· ${truck.fuelPercent}% Fuel",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = if (truck.fuelPercent < 25) Color(0xFFF04438) else TextSecondary,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
 
@@ -572,72 +583,204 @@ private fun OwnedTruckListRow(
                 )
             }
 
-            // Toggled action strip: reveals smaller Workshop icon + Manage button
+            // Toggled diagnostics & action strip (inspired by truckgame truck-card.ts)
             AnimatedVisibility(visible = isToggled) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFF0E131B))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "${truck.chassisClass} · ${truck.dispatchPolicy.label}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    // Smaller Workshop icon button (shown only when toggled)
-                    Surface(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onOpenWorkshop)
-                            .testTag("garage_truck_workshop_${truck.id}"),
-                        shape = CircleShape,
-                        color = HighwayGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.45f)),
+                    // Powertrain & Efficiency Spec Strip (from truckgame truck-card.ts)
+                    val estRangeMi = (truck.fuelGallons * truck.baseMpg).toInt()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Build,
-                                contentDescription = "Open ${truck.name} in Workshop",
-                                tint = HighwayGold,
-                                modifier = Modifier.size(12.dp),
-                            )
+                        TruckMiniDiagCell(
+                            label = "POWER",
+                            value = "${truck.horsepower} HP",
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TruckMiniDiagCell(
+                            label = "TORQUE",
+                            value = "${truck.torqueLbFt} lb·ft",
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TruckMiniDiagCell(
+                            label = "EFFICIENCY",
+                            value = String.format(Locale.US, "%.1f MPG", truck.baseMpg),
+                            color = ElectricCyan,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TruckMiniDiagCell(
+                            label = "RANGE / ODO",
+                            value = "${estRangeMi}mi · ${truck.odometerMiles / 1000}k",
+                            color = HighwayGold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Systems Diagnostics & Component Health Bars
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF121824),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "SYSTEMS DIAGNOSTICS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                                    color = HighwayGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = "AVG HEALTH ${truck.overallCondition}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                                    color = condColor,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+
+                            val transHealth = truck.partHealth(TruckPartType.TRANSMISSION_CLUTCH)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    TruckHealthProgressBar("ENGINE", truck.engineHealth)
+                                    TruckHealthProgressBar("TRANS", transHealth)
+                                    TruckHealthProgressBar("BRAKES", truck.brakeHealth)
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    TruckHealthProgressBar("TIRES", truck.tireHealth)
+                                    TruckHealthProgressBar("OIL LEVEL", truck.oilPercent)
+                                    TruckHealthProgressBar("FUEL TANK", truck.fuelPercent)
+                                }
+                            }
                         }
                     }
 
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenDetails)
-                            .testTag("garage_truck_open_${truck.id}"),
-                        shape = RoundedCornerShape(8.dp),
-                        color = ElectricCyan.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Text(
+                            text = "${truck.axleConfig.storageKey} · ${truck.dispatchPolicy.label}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+
+                        if (truck.fuelPercent < 98 && !truck.isInDelivery) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onRefuel)
+                                    .testTag("garage_truck_refuel_${truck.id}"),
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF12B76A).copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, Color(0xFF12B76A).copy(alpha = 0.45f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalGasStation,
+                                        contentDescription = "Refuel ${truck.name}",
+                                        tint = Color(0xFF12B76A),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "Refuel",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        color = Color(0xFF12B76A),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Hoist to Workshop Bay button (shown only when toggled)
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenWorkshop)
+                                .testTag("garage_truck_workshop_${truck.id}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = HighwayGold.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.45f)),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = null,
-                                tint = ElectricCyan,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = "Manage",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                color = ElectricCyan,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Build,
+                                    contentDescription = "Open ${truck.name} in Workshop",
+                                    tint = HighwayGold,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "Workshop",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = HighwayGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenDetails)
+                                .testTag("garage_truck_open_${truck.id}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = ElectricCyan.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "Manage",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = ElectricCyan,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
@@ -798,4 +941,82 @@ internal fun conditionColor(percent: Int): Color = when {
     percent >= 88 -> Color(0xFF4ADE80)
     percent >= 72 -> HighwayGold
     else -> Color(0xFFF87171)
+}
+
+@Composable
+private fun TruckHealthProgressBar(
+    label: String,
+    percent: Int,
+) {
+    val clamped = percent.coerceIn(0, 100)
+    val barColor = conditionColor(clamped)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                color = TextSecondary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "$clamped%",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                color = barColor,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1E293B)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped / 100f)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(barColor),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TruckMiniDiagCell(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(7.dp),
+        color = Color(0xFF141B26),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                color = TextSecondary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = color,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+        }
+    }
 }

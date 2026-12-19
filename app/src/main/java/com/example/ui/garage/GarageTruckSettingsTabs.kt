@@ -1,5 +1,6 @@
 package com.example.ui.garage
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
@@ -32,6 +35,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,42 +68,105 @@ internal fun TruckHitchAndOpsTab(
     onSetDispatchPolicy: (String, DispatchPolicy) -> Unit,
     onToggleAutoDispatch: (String) -> Unit,
 ) {
+    // Only unattached trailers in storage (not coupled to any other truck)
+    val attachedTrailer = truck.attachedTrailerId?.let { tid -> trailers.firstOrNull { it.id == tid } }
+    val unattachedTrailers = trailers.filter { tr ->
+        allTrucks.none { other -> other.attachedTrailerId == tr.id }
+    }
+
+    // Only unassigned drivers (not assigned to any other truck)
+    val assignedDriver = truck.assignedDriverId?.let { did -> drivers.firstOrNull { it.id == did } }
+    val unassignedDrivers = drivers.filter { d ->
+        allTrucks.none { other -> other.assignedDriverId == d.id }
+    }
+
+    var hitchDropdownOpen by rememberSaveable(truck.id) { mutableStateOf(false) }
+    var driverDropdownOpen by rememberSaveable(truck.id) { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 1. Fifth-Wheel Coupling (pulls trailers from Company Storage)
+        // 1. Fifth-Wheel Coupling (toggleable dropdown showing ONLY unattached storage trailers)
         SettingsGroupCard(
-            title = "Pull Trailer from Company Storage",
-            subtitle = "Hitch an available unit from Company Storage onto ${truck.unitCode}, or return it to storage.",
+            title = "Fifth-Wheel Coupling",
+            subtitle = if (attachedTrailer != null) {
+                "Coupled: ${attachedTrailer.unitCode} · ${attachedTrailer.name} (${attachedTrailer.bodyType.displayCategory})"
+            } else {
+                "Bobtail · ${unattachedTrailers.size} unattached trailer(s) in Storage"
+            },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectableOptionCard(
-                    title = "Solo Tractor (Bobtail)",
-                    subtitle = "Return coupled trailer to Company Storage",
-                    badge = if (truck.attachedTrailerId == null) "Solo" else "Return to Storage",
-                    selected = truck.attachedTrailerId == null,
-                    accent = TextSecondary,
-                    tag = "truck_hitch_none",
-                    onClick = { onSetTruckTrailer(truck.id, null) },
-                )
-
-                trailers.forEach { trailer ->
-                    val currentOwner = allTrucks.firstOrNull { it.attachedTrailerId == trailer.id }
-                    val isOnThis = currentOwner?.id == truck.id
-                    val badge = when {
-                        isOnThis -> "Coupled"
-                        currentOwner != null -> "On ${currentOwner.unitCode} · Transfer"
-                        else -> "In Storage · Pull"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { hitchDropdownOpen = !hitchDropdownOpen },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("truck_hitch_toggle_${truck.id}"),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                    ) {
+                        Text(
+                            text = if (hitchDropdownOpen) "Hide Storage Trailers" else "Hitch Trailer (${unattachedTrailers.size})",
+                            fontSize = 11.5.sp,
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (hitchDropdownOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
-                    SelectableOptionCard(
-                        title = "${trailer.unitCode} · ${trailer.name}",
-                        subtitle = "${trailer.cargoMode.title} · ${trailer.capacityLabel}",
-                        badge = badge,
-                        selected = isOnThis,
-                        accent = trailer.accentColor,
-                        tag = "truck_hitch_${trailer.id}",
-                        onClick = {
-                            onSetTruckTrailer(truck.id, if (isOnThis) null else trailer.id)
-                        },
-                    )
+
+                    if (attachedTrailer != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onSetTruckTrailer(truck.id, null)
+                                hitchDropdownOpen = false
+                            },
+                            modifier = Modifier.testTag("truck_hitch_none"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF04438).copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = "Unhitch",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFFF04438),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = hitchDropdownOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (unattachedTrailers.isEmpty()) {
+                            Text(
+                                text = "No unattached trailers available in Company Storage. Unhitch from another tractor or buy one in Trailer Market.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        } else {
+                            unattachedTrailers.forEach { trailer ->
+                                SelectableOptionCard(
+                                    title = "${trailer.unitCode} · ${trailer.name}",
+                                    subtitle = "${trailer.bodyType.displayCategory} · ${trailer.capacityLabel}",
+                                    badge = "In Storage · Hitch",
+                                    selected = false,
+                                    accent = trailer.accentColor,
+                                    tag = "truck_hitch_${trailer.id}",
+                                    onClick = {
+                                        onSetTruckTrailer(truck.id, trailer.id)
+                                        hitchDropdownOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -179,41 +249,89 @@ internal fun TruckHitchAndOpsTab(
             }
         }
 
-        // 3. Fleet Driver Assignment
+        // 3. Fleet Driver Assignment (toggleable dropdown showing ONLY unassigned drivers)
         SettingsGroupCard(
             title = "Driver Assignment",
-            subtitle = "Certified drivers improve safety scores and unlock specialized loads.",
+            subtitle = if (assignedDriver != null) {
+                "Assigned: ${assignedDriver.name} (${assignedDriver.specialty} · Safety ${assignedDriver.safetyScore}%)"
+            } else {
+                "Unassigned · ${unassignedDrivers.size} available driver(s) in Roster"
+            },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectableOptionCard(
-                    title = "Unassigned (Hold in Garage)",
-                    subtitle = "No daily driver payroll until assigned",
-                    badge = if (truck.assignedDriverId == null) "Idle" else "Unassign",
-                    selected = truck.assignedDriverId == null,
-                    accent = TextSecondary,
-                    tag = "driver_none",
-                    onClick = { onAssignDriver(truck.id, null) },
-                )
-
-                drivers.forEach { driver ->
-                    val assignedTruck = allTrucks.firstOrNull { it.assignedDriverId == driver.id }
-                    val isOnThis = assignedTruck?.id == truck.id
-                    val badge = when {
-                        isOnThis -> "Assigned · $${driver.dailyWageDollars}/d"
-                        assignedTruck != null -> "On ${assignedTruck.unitCode} · Reassign"
-                        else -> "$${driver.dailyWageDollars}/d"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { driverDropdownOpen = !driverDropdownOpen },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("truck_driver_toggle_${truck.id}"),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                    ) {
+                        Text(
+                            text = if (driverDropdownOpen) "Hide Available Drivers" else "Assign Driver (${unassignedDrivers.size})",
+                            fontSize = 11.5.sp,
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (driverDropdownOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
-                    SelectableOptionCard(
-                        title = driver.name,
-                        subtitle = "${driver.specialty} · Safety ${driver.safetyScore}%",
-                        badge = badge,
-                        selected = isOnThis,
-                        accent = ElectricCyan,
-                        tag = "driver_${driver.id}",
-                        onClick = {
-                            onAssignDriver(truck.id, if (isOnThis) null else driver.id)
-                        },
-                    )
+
+                    if (assignedDriver != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onAssignDriver(truck.id, null)
+                                driverDropdownOpen = false
+                            },
+                            modifier = Modifier.testTag("driver_none"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF04438).copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = "Relieve",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFFF04438),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = driverDropdownOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (unassignedDrivers.isEmpty()) {
+                            Text(
+                                text = "No unassigned drivers available. Relieve a driver from another tractor or hire in City Hall.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        } else {
+                            unassignedDrivers.forEach { driver ->
+                                SelectableOptionCard(
+                                    title = driver.name,
+                                    subtitle = "${driver.specialty} · Safety ${driver.safetyScore}%",
+                                    badge = "$${driver.dailyWageDollars}/d · Assign",
+                                    selected = false,
+                                    accent = ElectricCyan,
+                                    tag = "driver_${driver.id}",
+                                    onClick = {
+                                        onAssignDriver(truck.id, driver.id)
+                                        driverDropdownOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

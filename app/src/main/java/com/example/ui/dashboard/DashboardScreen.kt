@@ -188,37 +188,122 @@ fun DashboardScreen(
                     onHomeClick = onNavigateBackToWelcome,
                 )
 
-                if (uiState.viewMode == DashboardViewMode.HQ_COMPOUND) {
-                    SmallExitIconButton(
-                        contentDescription = stringResource(id = R.string.cd_exit_to_city),
-                        testTag = "hq_exit_button",
-                        onClick = { onSelectViewMode(DashboardViewMode.CITY_MAP) },
-                        modifier = Modifier.align(Alignment.End),
-                    )
+                // Compact Top Command Strip (replaces bottom nav for unobstructed map/yard view)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                val target = if (uiState.viewMode == DashboardViewMode.CITY_MAP) {
+                                    DashboardViewMode.HQ_COMPOUND
+                                } else {
+                                    DashboardViewMode.CITY_MAP
+                                }
+                                onSelectViewMode(target)
+                            }
+                            .testTag("hud_view_mode_toggle"),
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xEB111621),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.viewMode == DashboardViewMode.CITY_MAP) Icons.Rounded.Domain else Icons.Rounded.Map,
+                                contentDescription = null,
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (uiState.viewMode == DashboardViewMode.CITY_MAP) "HQ Yard" else "City Map",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onOpenDispatch)
+                            .testTag("hud_dispatch_button"),
+                        shape = RoundedCornerShape(50),
+                        color = HighwayGold,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalShipping,
+                                contentDescription = "Open Dispatch Control",
+                                tint = Color.Black,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            val badge = when {
+                                uiState.activeDispatchCount > 0 && uiState.queuedJobsCount > 0 ->
+                                    "Dispatch (${uiState.activeDispatchCount}/${uiState.queuedJobsCount})"
+                                uiState.activeDispatchCount > 0 -> "Dispatch (${uiState.activeDispatchCount} Live)"
+                                uiState.queuedJobsCount > 0 -> "Dispatch (${uiState.queuedJobsCount})"
+                                else -> "Dispatch"
+                            }
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.Black,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .testTag("hud_live_clock_pill"),
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xEB111621),
+                        border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF34D399)),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "LIVE · D${uiState.company.day}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF34D399),
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+
+                    if (uiState.viewMode == DashboardViewMode.HQ_COMPOUND) {
+                        SmallExitIconButton(
+                            contentDescription = stringResource(id = R.string.cd_exit_to_city),
+                            testTag = "hq_exit_button",
+                            onClick = { onSelectViewMode(DashboardViewMode.CITY_MAP) },
+                        )
+                    }
                 }
             }
-
-            // Floating Bottom Command Dock (Quick View Switcher, Dispatch Center, End Shift Day Advance)
-            BottomCommandDock(
-                viewMode = uiState.viewMode,
-                day = uiState.company.day,
-                queuedJobsCount = uiState.queuedJobsCount,
-                activeDispatchCount = uiState.activeDispatchCount,
-                onToggleViewMode = {
-                    val target = if (uiState.viewMode == DashboardViewMode.CITY_MAP) {
-                        DashboardViewMode.HQ_COMPOUND
-                    } else {
-                        DashboardViewMode.CITY_MAP
-                    }
-                    onSelectViewMode(target)
-                },
-                onOpenDispatch = onOpenDispatch,
-                onAdvanceGameDay = onAdvanceGameDay,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            )
         }
     }
 
@@ -613,34 +698,33 @@ private fun BottomCommandDock(
                 }
             }
 
-            // End Shift / Advance Operational Day
+            // Live Autonomous Simulation Status Pill (No manual Advance Day button required)
             Surface(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.95f)
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(18.dp))
-                    .clickable(onClick = onAdvanceGameDay)
-                    .testTag("hud_end_shift_button"),
+                    .testTag("hud_live_clock_pill"),
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xFF1A2233),
-                border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.55f)),
+                color = Color(0xFF131D2A),
+                border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.42f)),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.NightsStay,
-                        contentDescription = "End Shift and advance day",
-                        tint = HighwayGold,
-                        modifier = Modifier.size(16.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF34D399)),
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Day ${day + 1}",
+                        text = "LIVE · D$day",
                         style = MaterialTheme.typography.labelMedium,
-                        color = HighwayGold,
+                        color = Color(0xFF34D399),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                     )

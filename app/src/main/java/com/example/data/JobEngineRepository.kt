@@ -20,6 +20,7 @@ interface JobEngineRepository {
     suspend fun startDispatch(queuedJobId: String?, dispatch: DispatchedJob)
     suspend fun updateActiveDispatches(dispatches: List<DispatchedJob>)
     suspend fun completeDispatch(dispatchId: String, record: CompletedJobRecord)
+    suspend fun appendLog(entry: CentralLogEntry)
     suspend fun addHiredDriver(driver: FleetDriver)
     suspend fun recordTaxesSettled()
     suspend fun recordExpense(amountDollars: Int)
@@ -39,11 +40,13 @@ class DataStoreJobEngineRepository(
             val queued = prefs[KEY_QUEUED_JOBS]?.let(::decodeQueuedJobs) ?: emptyList()
             val active = prefs[KEY_ACTIVE_DISPATCHES]?.let(::decodeActiveDispatches) ?: emptyList()
             val completed = prefs[KEY_COMPLETED_JOBS]?.let(::decodeCompletedJobs) ?: emptyList()
+            val logs = prefs[KEY_CENTRAL_LOGS]?.let(::decodeCentralLogs) ?: emptyList()
             val drivers = prefs[KEY_HIRED_DRIVERS]?.let(::decodeHiredDrivers) ?: emptyList()
             PersistedJobEngineState(
                 queuedJobs = queued,
                 activeDispatches = active,
                 completedJobs = completed,
+                centralLogs = logs,
                 hiredDrivers = drivers,
                 accruedIftaFuelTaxDollars = prefs[KEY_ACCRUED_IFTA_TAX] ?: 0,
                 accruedMileageTaxDollars = prefs[KEY_ACCRUED_MILEAGE_TAX] ?: 0,
@@ -78,6 +81,17 @@ class DataStoreJobEngineRepository(
             }
             prefs[KEY_QUEUED_JOBS] = encodeQueuedJobs(updatedQueued)
             prefs[KEY_ACTIVE_DISPATCHES] = encodeActiveDispatches(listOf(dispatch) + currentActive)
+            val currentLogs = prefs[KEY_CENTRAL_LOGS]?.let(::decodeCentralLogs) ?: emptyList()
+            val logEntry = CentralLogEntry(
+                id = "log_${System.currentTimeMillis()}_${dispatch.id.take(4)}",
+                day = dispatch.dispatchedDay,
+                timestampMillis = System.currentTimeMillis(),
+                category = "DISPATCH",
+                title = "Dispatched ${dispatch.truckUnit} · ${dispatch.title}",
+                detail = "${dispatch.origin} → ${dispatch.destination} · Driver: ${dispatch.driverName}",
+                amountDollars = dispatch.grossPayoutDollars,
+            )
+            prefs[KEY_CENTRAL_LOGS] = encodeCentralLogs((listOf(logEntry) + currentLogs).take(80))
         }
     }
 
@@ -97,6 +111,24 @@ class DataStoreJobEngineRepository(
             prefs[KEY_ACCRUED_MILEAGE_TAX] = (prefs[KEY_ACCRUED_MILEAGE_TAX] ?: 0) + record.mileageTaxDollars
             prefs[KEY_TOTAL_REVENUE] = (prefs[KEY_TOTAL_REVENUE] ?: 0) + record.grossPayoutDollars
             prefs[KEY_TOTAL_EXPENSES] = (prefs[KEY_TOTAL_EXPENSES] ?: 0) + record.fuelCostDollars + record.driverWageDollars
+            val currentLogs = prefs[KEY_CENTRAL_LOGS]?.let(::decodeCentralLogs) ?: emptyList()
+            val logEntry = CentralLogEntry(
+                id = "log_${System.currentTimeMillis()}_${record.id.take(4)}",
+                day = record.completedDay,
+                timestampMillis = System.currentTimeMillis(),
+                category = "DELIVERY",
+                title = "Delivered ${record.title}",
+                detail = "${record.truckUnit} · ${record.driverName} · ${record.distanceMiles} mi",
+                amountDollars = record.netProfitDollars,
+            )
+            prefs[KEY_CENTRAL_LOGS] = encodeCentralLogs((listOf(logEntry) + currentLogs).take(80))
+        }
+    }
+
+    override suspend fun appendLog(entry: CentralLogEntry) {
+        context.jobEngineDataStore.edit { prefs ->
+            val current = prefs[KEY_CENTRAL_LOGS]?.let(::decodeCentralLogs) ?: emptyList()
+            prefs[KEY_CENTRAL_LOGS] = encodeCentralLogs((listOf(entry) + current).take(80))
         }
     }
 
@@ -105,6 +137,16 @@ class DataStoreJobEngineRepository(
             val current = prefs[KEY_HIRED_DRIVERS]?.let(::decodeHiredDrivers) ?: emptyList()
             if (current.none { it.id == driver.id || it.name.equals(driver.name, ignoreCase = true) }) {
                 prefs[KEY_HIRED_DRIVERS] = encodeHiredDrivers(current + driver)
+                val currentLogs = prefs[KEY_CENTRAL_LOGS]?.let(::decodeCentralLogs) ?: emptyList()
+                val logEntry = CentralLogEntry(
+                    id = "log_${System.currentTimeMillis()}_${driver.id.take(4)}",
+                    day = 1,
+                    timestampMillis = System.currentTimeMillis(),
+                    category = "HR",
+                    title = "Hired CDL Driver ${driver.name}",
+                    detail = "${driver.specialty} · $${driver.dailyWageDollars}/day",
+                )
+                prefs[KEY_CENTRAL_LOGS] = encodeCentralLogs((listOf(logEntry) + currentLogs).take(80))
             }
         }
     }
@@ -335,6 +377,44 @@ class DataStoreJobEngineRepository(
         }
     }.getOrNull()
 
+    private fun encodeCentralLogs(list: List<CentralLogEntry>): String {
+        val arr = JSONArray()
+        list.forEach { e ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", e.id)
+                    put("day", e.day)
+                    put("timestampMillis", e.timestampMillis)
+                    put("category", e.category)
+                    put("title", e.title)
+                    put("detail", e.detail)
+                    if (e.amountDollars != null) put("amountDollars", e.amountDollars)
+                },
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeCentralLogs(raw: String): List<CentralLogEntry>? = runCatching {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    CentralLogEntry(
+                        id = o.getString("id"),
+                        day = o.optInt("day", 1),
+                        timestampMillis = o.optLong("timestampMillis", 0L),
+                        category = o.optString("category", "OPS"),
+                        title = o.getString("title"),
+                        detail = o.optString("detail", ""),
+                        amountDollars = if (o.has("amountDollars")) o.getInt("amountDollars") else null,
+                    ),
+                )
+            }
+        }
+    }.getOrNull()
+
     private fun encodeHiredDrivers(list: List<FleetDriver>): String {
         val arr = JSONArray()
         list.forEach { d ->
@@ -373,6 +453,7 @@ class DataStoreJobEngineRepository(
         private val KEY_QUEUED_JOBS = stringPreferencesKey("queued_jobs_json")
         private val KEY_ACTIVE_DISPATCHES = stringPreferencesKey("active_dispatches_json")
         private val KEY_COMPLETED_JOBS = stringPreferencesKey("completed_jobs_json")
+        private val KEY_CENTRAL_LOGS = stringPreferencesKey("central_logs_json")
         private val KEY_HIRED_DRIVERS = stringPreferencesKey("hired_drivers_json")
         private val KEY_ACCRUED_IFTA_TAX = intPreferencesKey("accrued_ifta_tax")
         private val KEY_ACCRUED_MILEAGE_TAX = intPreferencesKey("accrued_mileage_tax")

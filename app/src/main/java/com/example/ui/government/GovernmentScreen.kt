@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +49,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -693,23 +698,26 @@ private fun ZoningAndTendersTab(
             val hasPermit = tender.requiredPermit == null || tender.requiredPermit in uiState.unlockedPermits
             val meetsSafety = uiState.safetyScore >= tender.minSafetyScore
             val eligible = !claimed && hasPermit && meetsSafety
+            var expanded by rememberSaveable(tender.id) { mutableStateOf(false) }
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { expanded = !expanded }
                     .testTag("government_tender_${tender.id}"),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = Color(0xFF12161E),
                 border = BorderStroke(
                     1.dp,
                     when {
                         claimed -> EmeraldGreen.copy(alpha = 0.4f)
-                        eligible -> ElectricCyan.copy(alpha = 0.5f)
+                        expanded -> ElectricCyan.copy(alpha = 0.6f)
+                        eligible -> ElectricCyan.copy(alpha = 0.45f)
                         else -> PillBorder
                     },
                 ),
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(11.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -724,52 +732,26 @@ private fun ZoningAndTendersTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = tender.title,
-                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                                style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp),
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${tender.department} · ${tender.distanceMiles} mi",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                text = "${tender.department} · ${tender.distanceMiles} mi · CSA ${tender.minSafetyScore}%+",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = TextKicker,
                             )
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = formatCurrency(tender.rewardDollars),
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
                             color = HighwayGold,
                             fontWeight = FontWeight.ExtraBold,
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = tender.cargoSummary,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                        color = TextSecondary,
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusChip(
-                                text = "CSA ${tender.minSafetyScore}%+",
-                                color = if (meetsSafety) EmeraldGreen else CrimsonRed,
-                            )
-                            tender.requiredPermit?.let { req ->
-                                StatusChip(
-                                    text = req.code,
-                                    color = if (hasPermit) EmeraldGreen else HighwayGold,
-                                )
-                            }
-                        }
-
+                        Spacer(modifier = Modifier.width(8.dp))
                         if (claimed) {
                             StatusChip(text = "CLAIMED", color = EmeraldGreen)
                         } else {
@@ -782,11 +764,34 @@ private fun ZoningAndTendersTab(
                                     disabledContainerColor = Color(0xFF252C3A),
                                     disabledContentColor = TextKicker,
                                 ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.testTag("claim_tender_${tender.id}"),
                             ) {
                                 Text(text = "Claim RFP", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = expanded) {
+                        Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            HorizontalDivider(color = PillBorder)
+                            Text(
+                                text = tender.cargoSummary,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                                color = TextSecondary,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusChip(
+                                    text = "CSA ${tender.minSafetyScore}%+",
+                                    color = if (meetsSafety) EmeraldGreen else CrimsonRed,
+                                )
+                                tender.requiredPermit?.let { req ->
+                                    StatusChip(
+                                        text = req.code,
+                                        color = if (hasPermit) EmeraldGreen else HighwayGold,
+                                    )
+                                }
                             }
                         }
                     }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 
 class WelcomeViewModel(
     private val repository: CompanyRepository,
+    private val onResetAllState: (suspend () -> Unit)? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WelcomeUiState())
@@ -86,6 +87,7 @@ class WelcomeViewModel(
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, inputError = null) }
+            onResetAllState?.invoke()
             val created = repository.createCompany(normalized)
             _uiState.update {
                 it.copy(
@@ -118,11 +120,14 @@ class WelcomeViewModel(
         const val MIN_COMPANY_NAME_LENGTH = 2
         const val MAX_COMPANY_NAME_LENGTH = 28
 
-        fun provideFactory(repository: CompanyRepository): ViewModelProvider.Factory =
+        fun provideFactory(
+            repository: CompanyRepository,
+            onResetAllState: (suspend () -> Unit)? = null,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return WelcomeViewModel(repository) as T
+                    return WelcomeViewModel(repository, onResetAllState) as T
                 }
             }
     }

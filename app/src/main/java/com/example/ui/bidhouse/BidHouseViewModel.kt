@@ -13,11 +13,14 @@ import com.example.ui.dealership.TruckDealershipListing as TruckListing
 import com.example.ui.dealership.calculateConfiguredTruck
 import com.example.ui.dealership.defaultTrailerMarketCatalog as defaultTrailerListings
 import com.example.ui.dealership.defaultTruckDealershipCatalog as defaultTruckDealershipListings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -43,6 +46,9 @@ data class AuctionLot(
     val bidderName: String,
     val playerIsHighestBidder: Boolean,
     val roundsRemaining: Int,
+    val secondsRemaining: Int = 45,
+    val maxAiValuationDollars: Int = buyoutDollars,
+    val closedAsSoldToRival: Boolean = false,
 )
 
 @Immutable
@@ -62,6 +68,9 @@ class BidHouseViewModel(
 ) : ViewModel() {
 
     private var auctionCycle: Int = 0
+    private var auctionTickerJob: Job? = null
+    private val rivalBidders = listOf("Apex Logistics", "Valley Freight", "Harbor Carriers", "Summit Heavy", "Pacific Drayage")
+
     private val _uiState = MutableStateFlow<BidHouseUiState>(BidHouseUiState(lots = buildLots(cycle = 0)))
     val uiState: StateFlow<BidHouseUiState> = _uiState.asStateFlow()
 
@@ -83,6 +92,52 @@ class BidHouseViewModel(
                         ownedTruckCount = truckCount,
                         ownedTrailerCount = trailerCount,
                     )
+                }
+            }
+        }
+        startAuctionTicker()
+    }
+
+    private fun startAuctionTicker() {
+        auctionTickerJob?.cancel()
+        auctionTickerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                val current = _uiState.value
+                val lotsToAward = mutableListOf<AuctionLot>()
+                val updatedLots = current.lots.map { lot ->
+                    if (lot.id in current.wonLotIds || lot.closedAsSoldToRival) {
+                        lot
+                    } else {
+                        val nextSec = (lot.secondsRemaining - 1).coerceAtLeast(0)
+                        val shouldAiCounter = lot.playerIsHighestBidder &&
+                            nextSec in 4..40 &&
+                            nextSec % 6 == 0 &&
+                            lot.currentBidDollars + lot.bidIncrementDollars <= lot.maxAiValuationDollars
+                        if (shouldAiCounter) {
+                            val counterBid = (lot.currentBidDollars + lot.bidIncrementDollars).coerceAtMost(lot.buyoutDollars)
+                            val rival = rivalBidders[(counterBid / 500 + auctionCycle) % rivalBidders.size]
+                            lot.copy(
+                                currentBidDollars = counterBid,
+                                bidderName = rival,
+                                playerIsHighestBidder = false,
+                                secondsRemaining = maxOf(nextSec, 15),
+                            )
+                        } else if (nextSec == 0) {
+                            if (lot.playerIsHighestBidder) {
+                                lotsToAward += lot
+                                lot.copy(secondsRemaining = 0)
+                            } else {
+                                lot.copy(secondsRemaining = 0, closedAsSoldToRival = true)
+                            }
+                        } else {
+                            lot.copy(secondsRemaining = nextSec)
+                        }
+                    }
+                }
+                _uiState.update { it.copy(lots = updatedLots) }
+                lotsToAward.forEach { won ->
+                    awardLot(lot = won, finalPrice = won.currentBidDollars)
                 }
             }
         }
@@ -110,14 +165,15 @@ class BidHouseViewModel(
     fun onPlaceBid(lotId: String) {
         val current = _uiState.value
         val lot = current.lots.firstOrNull { it.id == lotId } ?: return
-        if (lot.id in current.wonLotIds) return
-
-        val nextBid = if (lot.playerIsHighestBidder) {
-            lot.currentBidDollars
-        } else {
-            lot.currentBidDollars + lot.bidIncrementDollars
+        if (lot.id in current.wonLotIds || lot.closedAsSoldToRival) return
+        if (lot.playerIsHighestBidder) {
+            _uiState.update {
+                it.copy(notice = "You already hold the highest bid (${lot.currentBidDollars}) on ${lot.title}. Wait for timer (${lot.secondsRemaining}s) or Buyout.")
+            }
+            return
         }
 
+        val nextBid = lot.currentBidDollars + lot.bidIncrementDollars
         if (nextBid > current.companyCapitalDollars) {
             _uiState.update {
                 it.copy(notice = "Insufficient capital to bid $$nextBid on ${lot.title}.")
@@ -125,13 +181,12 @@ class BidHouseViewModel(
             return
         }
 
-        // If player is already highest bidder, advance round; if final round, award lot!
-        val nextRounds = (lot.roundsRemaining - 1).coerceAtLeast(0)
-        if (nextRounds == 0 || nextBid >= lot.buyoutDollars) {
-            awardLot(lot = lot.copy(currentBidDollars = minOf(nextBid, lot.buyoutDollars)), finalPrice = minOf(nextBid, lot.buyoutDollars))
+        if (nextBid >= lot.buyoutDollars) {
+            awardLot(lot = lot.copy(currentBidDollars = lot.buyoutDollars), finalPrice = lot.buyoutDollars)
             return
         }
 
+        val antiSnipeSeconds = maxOf(lot.secondsRemaining, 15)
         _uiState.update { state ->
             val updatedLots = state.lots.map { item ->
                 if (item.id != lotId) {
@@ -141,13 +196,13 @@ class BidHouseViewModel(
                         currentBidDollars = nextBid,
                         bidderName = "Your Company",
                         playerIsHighestBidder = true,
-                        roundsRemaining = nextRounds,
+                        secondsRemaining = antiSnipeSeconds,
                     )
                 }
             }
             state.copy(
                 lots = updatedLots,
-                notice = "Leading bid $$nextBid placed on ${lot.title} ($nextRounds rounds left — tap Bid again to close).",
+                notice = "Bid $$nextBid placed on ${lot.title}! Timer at ${antiSnipeSeconds}s.",
             )
         }
     }
@@ -235,6 +290,7 @@ class BidHouseViewModel(
                 val buyout = if (listing.condition == ListingCondition.CERTIFIED_USED) listing.basePriceDollars else (listing.basePriceDollars * 0.90).roundToInt()
                 val cond = (74 + (((idx + cycle) * 7) % 18)).coerceIn(68, 95)
                 val miles = 165_000 + (((idx + cycle) % 6) * 58_000)
+                val maxAi = (buyout * (0.82 + ((idx + cycle) % 3) * 0.04)).roundToInt()
                 AuctionLot(
                     id = "lot_trk_c${cycle}_${listing.id}",
                     isTruck = true,
@@ -250,6 +306,8 @@ class BidHouseViewModel(
                     bidderName = bidders[(idx + cycle) % bidders.size],
                     playerIsHighestBidder = false,
                     roundsRemaining = 3,
+                    secondsRemaining = 45 + (idx * 8),
+                    maxAiValuationDollars = maxAi,
                 )
             }
 
@@ -264,6 +322,7 @@ class BidHouseViewModel(
                 val startBid = (listing.priceDollars * discount).roundToInt()
                 val buyout = if (listing.condition == ListingCondition.CERTIFIED_USED) listing.priceDollars else (listing.priceDollars * 0.90).roundToInt()
                 val cond = (76 + (((idx + cycle) * 6) % 17)).coerceIn(70, 96)
+                val maxAi = (buyout * (0.84 + ((idx + cycle) % 3) * 0.04)).roundToInt()
                 AuctionLot(
                     id = "lot_trl_c${cycle}_${listing.id}",
                     isTruck = false,
@@ -279,6 +338,8 @@ class BidHouseViewModel(
                     bidderName = bidders[(idx + cycle + 2) % bidders.size],
                     playerIsHighestBidder = false,
                     roundsRemaining = 3,
+                    secondsRemaining = 40 + (idx * 8),
+                    maxAiValuationDollars = maxAi,
                 )
             }
 

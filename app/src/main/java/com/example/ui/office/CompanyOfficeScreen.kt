@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -51,6 +53,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.garage.CapitalBadgePill
 import com.example.ui.garage.FilterPillChip
+import com.example.ui.garage.GarageTruck
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HighwayGold
 import com.example.ui.theme.NightBase
@@ -91,6 +98,7 @@ fun CompanyOfficeScreen(
     onOpenBank: () -> Unit = {},
     onOpenGovernment: () -> Unit = {},
     onOpenDispatchTerminal: () -> Unit = {},
+    onAssignDriverToTruck: (String, String?) -> Unit = { _, _ -> },
     onDismissNotice: () -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -257,6 +265,7 @@ fun CompanyOfficeScreen(
                         CompanyOfficeTab.DRIVERS -> OfficeDriversTab(
                             uiState = uiState,
                             onOpenCityHall = onOpenCityHall,
+                            onAssignDriverToTruck = onAssignDriverToTruck,
                         )
                         CompanyOfficeTab.FINANCE -> OfficeFinanceTab(
                             uiState = uiState,
@@ -351,6 +360,7 @@ private fun OfficeOverviewTab(
 private fun OfficeDriversTab(
     uiState: CompanyOfficeUiState,
     onOpenCityHall: () -> Unit,
+    onAssignDriverToTruck: (String, String?) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("office_drivers_list"),
@@ -371,7 +381,7 @@ private fun OfficeDriversTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("TOTAL CDL PAYROLL BENCHMARK", style = MaterialTheme.typography.labelSmall, color = ElectricCyan, fontWeight = FontWeight.Bold)
-                        Text("${uiState.driverEntries.size} Active Drivers · ${formatMoney(uiState.dailyDriverPayrollDollars)}/day shift rate", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Text("${uiState.driverEntries.size} Active Drivers · ${uiState.unassignedTrucks.size} unassigned rig(s)", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
                     }
                     Button(
                         onClick = onOpenCityHall,
@@ -386,53 +396,235 @@ private fun OfficeDriversTab(
         }
 
         items(uiState.driverEntries, key = { it.driver.id }) { entry ->
-            val onRoad = entry.activeRouteBol != null
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF12161E),
-                border = BorderStroke(1.dp, if (onRoad) ElectricCyan.copy(alpha = 0.5f) else PillBorder),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            DriverRosterCard(
+                entry = entry,
+                unassignedTrucks = uiState.unassignedTrucks,
+                onAssignToTruck = { truckId -> onAssignDriverToTruck(entry.driver.id, truckId) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DriverRosterCard(
+    entry: DriverRosterEntry,
+    unassignedTrucks: List<GarageTruck>,
+    onAssignToTruck: (String?) -> Unit,
+) {
+    var expanded by rememberSaveable(entry.driver.id) { mutableStateOf(false) }
+    var truckDropdownOpen by rememberSaveable(entry.driver.id) { mutableStateOf(false) }
+
+    val statusText = when {
+        entry.activeRouteBol != null -> "EN ROUTE · ${entry.activeRouteBol}"
+        entry.assignedTruckUnit != null -> "ON ${entry.assignedTruckUnit}"
+        else -> "OFF-DUTY POOL"
+    }
+    val statusColor = when {
+        entry.activeRouteBol != null -> HighwayGold
+        entry.assignedTruckUnit != null -> EmeraldGreen
+        else -> TextSecondary
+    }
+    val isEnRoute = entry.activeRouteBol != null
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded }
+            .testTag("driver_card_${entry.driver.id}"),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF12161E),
+        border = BorderStroke(1.dp, if (expanded) ElectricCyan.copy(alpha = 0.5f) else PillBorder),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (onRoad) ElectricCyan.copy(alpha = 0.16f) else PillSurface),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Badge,
-                            contentDescription = null,
-                            tint = if (onRoad) ElectricCyan else HighwayGold,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.driver.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
-                        Text("${entry.driver.specialty} · Safety ${entry.driver.safetyScore}%", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Icon(
+                        imageVector = Icons.Rounded.Badge,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = entry.driver.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${entry.driver.specialty} · Safety ${entry.driver.safetyScore}% · $${entry.driver.dailyWageDollars}/day",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = statusColor.copy(alpha = 0.15f),
+                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+                ) {
+                    Text(
+                        text = statusText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = statusColor,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = ElectricCyan,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { (entry.driver.safetyScore / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape),
+                color = if (entry.driver.safetyScore >= 90) EmeraldGreen else HighwayGold,
+                trackColor = Color(0xFF1E293B),
+            )
+
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider(color = PillBorder)
+                    if (entry.assignedTruckUnit != null) {
                         Text(
-                            text = if (onRoad) {
-                                "Rolling ${entry.activeRouteBol} -> ${entry.activeRouteDest}"
-                            } else {
-                                "Assigned Rig: ${entry.assignedTruckUnit ?: "Ready in Pool"}"
+                            text = buildString {
+                                append("Assigned Rig: ${entry.assignedTruckUnit} (${entry.assignedTruckName ?: "Tractor"})")
+                                if (entry.attachedTrailerLabel != null) {
+                                    append(" · Trailer: ${entry.attachedTrailerLabel}")
+                                }
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (onRoad) ElectricCyan else TextKicker,
+                            color = ElectricCyan,
+                        )
+                    } else {
+                        Text(
+                            text = "Currently in Off-Duty Pool — assign to an available tractor below.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("${formatMoney(entry.driver.dailyWageDollars)}/d", style = MaterialTheme.typography.labelMedium, color = HighwayGold, fontWeight = FontWeight.Bold)
+
+                    if (isEnRoute) {
                         Text(
-                            text = if (onRoad) "ON ROUTE" else "AVAILABLE",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (onRoad) ElectricCyan else EmeraldGreen,
-                            fontWeight = FontWeight.Bold,
+                            text = "En route to ${entry.activeRouteDest ?: "destination"} — cannot reassign while hauling.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HighwayGold,
                         )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { truckDropdownOpen = !truckDropdownOpen },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("driver_assign_truck_toggle_${entry.driver.id}"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                            ) {
+                                Text(
+                                    text = if (truckDropdownOpen) {
+                                        "Hide Tractors"
+                                    } else if (entry.assignedTruckId != null) {
+                                        "Reassign Tractor (${unassignedTrucks.size})"
+                                    } else {
+                                        "Assign to Tractor (${unassignedTrucks.size})"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = ElectricCyan,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+
+                            if (entry.assignedTruckId != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onAssignToTruck(null)
+                                        truckDropdownOpen = false
+                                    },
+                                    modifier = Modifier.testTag("driver_relieve_${entry.driver.id}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, AlertCoral.copy(alpha = 0.55f)),
+                                ) {
+                                    Text(
+                                        text = "Relieve",
+                                        fontSize = 11.sp,
+                                        color = AlertCoral,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = truckDropdownOpen) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (unassignedTrucks.isEmpty()) {
+                                    Text(
+                                        text = "No unassigned tractors available. Relieve a driver from another tractor or buy a truck.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                    )
+                                } else {
+                                    unassignedTrucks.forEach { truck ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    onAssignToTruck(truck.id)
+                                                    truckDropdownOpen = false
+                                                }
+                                                .testTag("driver_${entry.driver.id}_assign_${truck.id}"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFF0F131A),
+                                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f)),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${truck.unitCode} · ${truck.name}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = TextPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    Text(
+                                                        text = "${truck.horsepower} HP · Cond ${truck.overallCondition}% · Fuel ${truck.fuelPercent}%",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextSecondary,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "Assign",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ElectricCyan,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

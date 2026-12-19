@@ -3,6 +3,7 @@ package com.example.ui.garage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.CentralLogEntry
 import com.example.data.CompanyRepository
 import com.example.data.GarageRepository
 import com.example.data.JobEngineRepository
@@ -637,6 +638,16 @@ class GarageViewModel(
             }
             viewModelScope.launch {
                 garageRepository.saveFleetAndFuel(updatedTrucks, updatedStorage)
+                jobEngineRepository?.appendLog(
+                    CentralLogEntry(
+                        id = "log_fuel_${System.currentTimeMillis()}",
+                        day = 1,
+                        timestampMillis = System.currentTimeMillis(),
+                        category = "FUEL",
+                        title = "Refueled ${truck.unitCode} (+$pumpedStr gal)",
+                        detail = "Pumped from HQ Bulk Diesel Tank (${updatedStorage.dieselGallons.roundToInt()} gal remaining)",
+                    ),
+                )
             }
         } else {
             // HQ Tank is empty -> fall back to highway retail pump
@@ -659,6 +670,17 @@ class GarageViewModel(
                     )
                 }
                 garageRepository.saveTrucks(updated)
+                jobEngineRepository?.appendLog(
+                    CentralLogEntry(
+                        id = "log_fuel_retail_${System.currentTimeMillis()}",
+                        day = 1,
+                        timestampMillis = System.currentTimeMillis(),
+                        category = "FUEL",
+                        title = "Retail Fuel ${truck.unitCode}",
+                        detail = "Filled at highway retail pump (HQ Tank empty)",
+                        amountDollars = -cost,
+                    ),
+                )
             }
         }
     }

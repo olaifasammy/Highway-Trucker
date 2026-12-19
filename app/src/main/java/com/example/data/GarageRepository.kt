@@ -48,6 +48,7 @@ data class PersistedGarageState(
 interface GarageRepository {
     val garageState: Flow<PersistedGarageState>
     suspend fun saveTrucks(trucks: List<GarageTruck>)
+    suspend fun clearAll()
     suspend fun saveTrailers(trailers: List<GarageTrailer>)
     suspend fun saveFuelStorage(fuelStorage: FuelStorageState)
     suspend fun saveFleetAndFuel(trucks: List<GarageTruck>, fuelStorage: FuelStorageState)
@@ -87,6 +88,10 @@ class DataStoreGarageRepository(
         context.garageDataStore.edit { prefs ->
             prefs[KEY_TRUCKS_JSON] = encodeTrucks(trucks)
         }
+    }
+
+    override suspend fun clearAll() {
+        context.garageDataStore.edit { it.clear() }
     }
 
     override suspend fun saveTrailers(trailers: List<GarageTrailer>) {
@@ -188,6 +193,7 @@ class DataStoreGarageRepository(
                 put("nightWeatherPolicy", t.nightWeatherPolicy.storageKey)
                 put("autoDispatchEnabled", t.autoDispatchEnabled)
                 if (t.assignedDriverId != null) put("assignedDriverId", t.assignedDriverId)
+                put("deliveryEtaMinutes", t.deliveryEtaMinutes)
                 put(
                     "installedUpgrades",
                     JSONArray().apply { t.installedUpgrades.forEach { put(it.storageKey) } },
@@ -339,6 +345,7 @@ class DataStoreGarageRepository(
                             ?: NightWeatherPolicy.ALL_HOURS,
                         autoDispatchEnabled = o.optBoolean("autoDispatchEnabled", true),
                         assignedDriverId = o.optString("assignedDriverId").takeIf { it.isNotBlank() },
+                        deliveryEtaMinutes = o.optInt("deliveryEtaMinutes", 0),
                         installedUpgrades = upgrades,
                         fuelGallons = if (o.has("fuelGallons")) {
                             o.optDouble("fuelGallons", 180.0).toFloat()
@@ -381,6 +388,7 @@ class DataStoreGarageRepository(
                 put("axleBrakeHealth", t.axleBrakeHealth)
                 put("tireHealth", t.tireHealth)
                 put("dotDaysRemaining", t.dotDaysRemaining)
+                put("deliveryEtaMinutes", t.deliveryEtaMinutes)
                 put(
                     "partHealths",
                     JSONObject().apply {
@@ -443,6 +451,7 @@ class DataStoreGarageRepository(
                         axleBrakeHealth = axleH,
                         tireHealth = tireH,
                         dotDaysRemaining = o.optInt("dotDaysRemaining", 45),
+                        deliveryEtaMinutes = o.optInt("deliveryEtaMinutes", 0),
                         partHealths = partMap,
                     ),
                 )

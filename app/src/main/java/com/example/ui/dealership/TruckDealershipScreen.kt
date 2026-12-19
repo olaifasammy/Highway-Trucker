@@ -115,6 +115,7 @@ fun TruckDealershipScreen(
     onSelectFullOption: () -> Unit,
     onResetFactoryStandard: () -> Unit,
     onNicknameChanged: (String) -> Unit,
+    onSelectBundledTrailer: (String?) -> Unit = {},
     onPurchaseConfiguredTruck: () -> Unit,
     onDismissNotice: () -> Unit,
     onExit: () -> Unit,
@@ -189,6 +190,7 @@ fun TruckDealershipScreen(
                         onSelectFullOption = onSelectFullOption,
                         onResetFactoryStandard = onResetFactoryStandard,
                         onNicknameChanged = onNicknameChanged,
+                        onSelectBundledTrailer = onSelectBundledTrailer,
                         onPurchase = onPurchaseConfiguredTruck,
                         onDismissNotice = onDismissNotice,
                     )
@@ -786,13 +788,18 @@ private fun TruckConfiguratorDetailView(
     onSelectFullOption: () -> Unit,
     onResetFactoryStandard: () -> Unit,
     onNicknameChanged: (String) -> Unit,
+    onSelectBundledTrailer: (String?) -> Unit,
     onPurchase: () -> Unit,
     onDismissNotice: () -> Unit,
 ) {
     val preview = calculateConfiguredTruck(listing, uiState.configurator)
-    val canAfford = uiState.companyCapitalDollars >= preview.totalPriceDollars
-    val priceFormatted = formatDealerCurrency(preview.totalPriceDollars)
-    val balanceAfter = uiState.companyCapitalDollars - preview.totalPriceDollars
+    val bundledTrailer = uiState.configurator.bundledTrailerId?.let { tid ->
+        defaultTrailerMarketCatalog().firstOrNull { it.id == tid }
+    }
+    val combinedPriceDollars = preview.totalPriceDollars + (bundledTrailer?.priceDollars ?: 0)
+    val canAfford = uiState.companyCapitalDollars >= combinedPriceDollars
+    val priceFormatted = formatDealerCurrency(combinedPriceDollars)
+    val balanceAfter = uiState.companyCapitalDollars - combinedPriceDollars
     val nextUnitCode = "TRK-${(uiState.ownedTruckCount + 1).toString().padStart(2, '0')}"
 
     Column(
@@ -988,12 +995,47 @@ private fun TruckConfiguratorDetailView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        SettingsGroupCard(title = "Bundle Coupled Trailer (Optional)") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Configure a factory trailer to be coupled and delivered together with ${nextUnitCode}, or order tractor bobtail.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterPillChip(
+                        label = "Bobtail (Tractor Only)",
+                        selected = uiState.configurator.bundledTrailerId == null,
+                        tag = "bundle_trailer_none",
+                        onClick = { onSelectBundledTrailer(null) },
+                    )
+                    defaultTrailerMarketCatalog().forEach { trl ->
+                        FilterPillChip(
+                            label = "${trl.name} (+${formatDealerCurrency(trl.priceDollars)})",
+                            selected = uiState.configurator.bundledTrailerId == trl.id,
+                            tag = "bundle_trailer_${trl.id}",
+                            onClick = { onSelectBundledTrailer(trl.id) },
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         SettingsGroupCard(title = "Factory Order Sheet & Delivery") {
             LedgerSpecRow("Assigned Fleet ID", nextUnitCode)
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
             LedgerSpecRow("Manufacturer", "${listing.manufacturerName} (${listing.country})")
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
-            LedgerSpecRow("Delivery Target", "Heavy Garage")
+            LedgerSpecRow("Bundled Trailer", bundledTrailer?.let { "${it.name} (${it.bodyType.displayCategory})" } ?: "None (Bobtail)")
+            HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
+            LedgerSpecRow("Delivery Transit", "5 sim-min to Heavy Garage")
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))
             LedgerSpecRow("Chassis & Aero Cd", "${preview.chassisClass} · Cd ${String.format(Locale.US, "%.2f", preview.dragCoeff)}")
             HorizontalDivider(color = PillBorder.copy(alpha = 0.5f))

@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.ui.garage.GarageTrailer
+import com.example.ui.garage.GarageTruck
 import com.example.ui.fuel.previewDynamicTripSimulation
 import com.example.ui.garage.TrailerPartType
 import com.example.ui.garage.TruckPartType
@@ -24,21 +26,121 @@ class JobSimulationController(
     private val companyRepository: CompanyRepository,
     private val garageRepository: GarageRepository,
     private val cityHallRepository: CityHallRepository,
+    private val bankRepository: BankRepository? = null,
 ) {
     private val simulationMutex = Mutex()
     private var tickerJob: Job? = null
+    private var simSecondsIntoDay: Int = 0
+
+    private var simSecondsIntoDeliveryMin: Int = 0
 
     fun start(scope: CoroutineScope) {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
             while (isActive) {
                 delay(1_000L)
+                companyRepository.activeCompany.first() ?: continue
+                // 3x real-life speed: every 1 real second advances the simulation by 3 sim-seconds (1 day = 8 real hours)
                 val engineState = jobEngineRepository.jobEngineState.first()
                 if (engineState.activeDispatches.any { it.status == DispatchJobStatus.EN_ROUTE }) {
-                    advanceTimeMinutes(simMinutes = 3)
+                    advanceTimeSeconds(simSeconds = 3)
+                }
+                simSecondsIntoDeliveryMin += 3
+                if (simSecondsIntoDeliveryMin >= 60) {
+                    simSecondsIntoDeliveryMin -= 60
+                    tickPendingAssetDeliveries()
+                }
+                simSecondsIntoDay += 3
+                if (simSecondsIntoDay >= 86_400) {
+                    simSecondsIntoDay -= 86_400
+                    val bankRepo = bankRepository
+                    if (bankRepo != null) {
+                        runCatching { settleAutomaticDayRollover(bankRepo) }
+                    } else {
+                        companyRepository.advanceDay()
+                    }
                 }
             }
         }
+    }
+
+    private suspend fun settleAutomaticDayRollover(bankRepo: BankRepository) = simulationMutex.withLock {
+        val companyBefore = companyRepository.activeCompany.first() ?: return@withLock
+        val previousDay = companyBefore.day
+
+        val garageState = garageRepository.garageState.first()
+        val fleetDailyOverhead = garageState.trucks.sumOf { it.dailyOverheadDollars } +
+            garageState.trailers.sumOf { it.dailyOverheadDollars }
+        if (fleetDailyOverhead > 0) {
+            companyRepository.spendCapital(fleetDailyOverhead)
+        }
+
+        val bankState = bankRepo.bankState.first()
+        bankState.activeLoans.forEach { loan ->
+            val installment = minOf(loan.dailyInstallmentDollars, loan.remainingDollars).coerceAtLeast(0)
+            if (installment > 0 && companyRepository.spendCapital(installment)) {
+                val isPayoff = installment >= loan.remainingDollars
+                bankRepo.recordLoanPayment(
+                    loanId = loan.id,
+                    paymentAmountDollars = installment,
+                    isFullPayoff = isPayoff,
+                    transaction = BankTransaction(
+                        id = UUID.randomUUID().toString(),
+                        bank = loan.bank,
+                        type = if (isPayoff) BankTransactionType.LOAN_PAYOFF else BankTransactionType.LOAN_PAYMENT,
+                        title = if (isPayoff) "${loan.title} (Final)" else "${loan.title} (Daily)",
+                        amountDollars = installment,
+                        isCredit = false,
+                        day = previousDay,
+                    ),
+                )
+            }
+        }
+
+        if (bankState.metroSavingsDollars > 0) {
+            val metroDaily = ((bankState.metroSavingsDollars * (PartnerBank.METRO_COMMERCIAL.savingsApyPercent / 100.0)) / 365.0)
+                .roundToInt()
+            if (metroDaily >= 1) {
+                bankRepo.adjustSavings(
+                    bank = PartnerBank.METRO_COMMERCIAL,
+                    deltaDollars = metroDaily,
+                    transaction = BankTransaction(
+                        id = UUID.randomUUID().toString(),
+                        bank = PartnerBank.METRO_COMMERCIAL,
+                        type = BankTransactionType.INTEREST_CREDIT,
+                        title = "Daily Treasury Yield",
+                        amountDollars = metroDaily,
+                        isCredit = true,
+                        day = previousDay,
+                    ),
+                )
+            }
+        }
+        if (bankState.continentalSavingsDollars > 0) {
+            val contDaily = ((bankState.continentalSavingsDollars * (PartnerBank.CONTINENTAL_TRUST.savingsApyPercent / 100.0)) / 365.0)
+                .roundToInt()
+            if (contDaily >= 1) {
+                bankRepo.adjustSavings(
+                    bank = PartnerBank.CONTINENTAL_TRUST,
+                    deltaDollars = contDaily,
+                    transaction = BankTransaction(
+                        id = UUID.randomUUID().toString(),
+                        bank = PartnerBank.CONTINENTAL_TRUST,
+                        type = BankTransactionType.INTEREST_CREDIT,
+                        title = "Daily Treasury Yield",
+                        amountDollars = contDaily,
+                        isCredit = true,
+                        day = previousDay,
+                    ),
+                )
+            }
+        }
+
+        val updatedTrailers = garageState.trailers.map { trailer ->
+            trailer.copy(dotDaysRemaining = (trailer.dotDaysRemaining - 1).coerceAtLeast(0))
+        }
+        garageRepository.saveTrailers(updatedTrailers)
+        companyRepository.advanceDay()
     }
 
     suspend fun dispatchQueuedJob(
@@ -159,8 +261,66 @@ class JobSimulationController(
         return dispatchQueuedJob(queuedJobId = spotJob.id, truckId = truckId, driverId = driverId)
     }
 
+    private suspend fun tickPendingAssetDeliveries() {
+        val garage = garageRepository.garageState.first()
+        val hasPendingTrucks = garage.trucks.any { it.deliveryEtaMinutes > 0 }
+        val hasPendingTrailers = garage.trailers.any { it.deliveryEtaMinutes > 0 }
+        if (!hasPendingTrucks && !hasPendingTrailers) return
+
+        val day = companyRepository.activeCompany.first()?.day ?: 1
+        val arrivedTrucks = mutableListOf<GarageTruck>()
+        val updatedTrucks = garage.trucks.map { t ->
+            if (t.deliveryEtaMinutes > 0) {
+                val nextEta = (t.deliveryEtaMinutes - 1).coerceAtLeast(0)
+                val updated = t.copy(deliveryEtaMinutes = nextEta)
+                if (nextEta == 0) arrivedTrucks += updated
+                updated
+            } else t
+        }
+        val arrivedTrailers = mutableListOf<GarageTrailer>()
+        val updatedTrailers = garage.trailers.map { tr ->
+            if (tr.deliveryEtaMinutes > 0) {
+                val nextEta = (tr.deliveryEtaMinutes - 1).coerceAtLeast(0)
+                val updated = tr.copy(deliveryEtaMinutes = nextEta)
+                if (nextEta == 0) arrivedTrailers += updated
+                updated
+            } else tr
+        }
+        if (hasPendingTrucks) garageRepository.saveTrucks(updatedTrucks)
+        if (hasPendingTrailers) garageRepository.saveTrailers(updatedTrailers)
+
+        arrivedTrucks.forEach { t ->
+            jobEngineRepository.appendLog(
+                CentralLogEntry(
+                    id = "log_deliv_trk_${System.currentTimeMillis()}_${t.id.take(4)}",
+                    day = day,
+                    timestampMillis = System.currentTimeMillis(),
+                    category = "FLEET",
+                    title = "Delivered Tractor ${t.unitCode} (${t.name})",
+                    detail = "Arrived at Heavy Garage and cleared for dispatch.",
+                ),
+            )
+        }
+        arrivedTrailers.forEach { tr ->
+            jobEngineRepository.appendLog(
+                CentralLogEntry(
+                    id = "log_deliv_trl_${System.currentTimeMillis()}_${tr.id.take(4)}",
+                    day = day,
+                    timestampMillis = System.currentTimeMillis(),
+                    category = "FLEET",
+                    title = "Delivered Trailer ${tr.unitCode} (${tr.name})",
+                    detail = "Staged in Company Storage yard.",
+                ),
+            )
+        }
+    }
+
     suspend fun advanceTimeMinutes(simMinutes: Int): List<CompletedJobRecord> = simulationMutex.withLock {
-        advanceTimeMinutesInternal(simMinutes)
+        advanceTimeSecondsInternal(simMinutes * 60)
+    }
+
+    suspend fun advanceTimeSeconds(simSeconds: Int): List<CompletedJobRecord> = simulationMutex.withLock {
+        advanceTimeSecondsInternal(simSeconds)
     }
 
     suspend fun advanceGameDay(bankRepository: BankRepository): DaySettlementSummary = simulationMutex.withLock {
@@ -168,7 +328,7 @@ class JobSimulationController(
         val previousDay = companyBefore?.day ?: 1
 
         // 1. Advance active rolling dispatches by a 4-hour shift window before closing the day
-        val shiftCompleted = advanceTimeMinutesInternal(simMinutes = 240)
+        val shiftCompleted = advanceTimeSecondsInternal(simSeconds = 240 * 60)
         val shiftRevenueDollars = shiftCompleted.sumOf {
             (it.grossPayoutDollars - it.driverWageDollars).coerceAtLeast(0)
         }
@@ -288,8 +448,8 @@ class JobSimulationController(
         )
     }
 
-    private suspend fun advanceTimeMinutesInternal(simMinutes: Int): List<CompletedJobRecord> {
-        if (simMinutes <= 0) return emptyList()
+    private suspend fun advanceTimeSecondsInternal(simSeconds: Int): List<CompletedJobRecord> {
+        if (simSeconds <= 0) return emptyList()
         val engineState = jobEngineRepository.jobEngineState.first()
         val active = engineState.activeDispatches
         if (active.isEmpty()) return emptyList()
@@ -303,9 +463,10 @@ class JobSimulationController(
                 stillRunning += d
                 return@forEach
             }
-            val totalEta = d.etaMinutesTotal.coerceAtLeast(1)
-            val remaining = (d.etaMinutesRemaining - simMinutes).coerceAtLeast(0)
-            val progress = (1f - (remaining.toFloat() / totalEta.toFloat())).coerceIn(0f, 1f)
+            val totalSec = (d.etaMinutesTotal.coerceAtLeast(1) * 60).toFloat()
+            val progressDelta = simSeconds.toFloat() / totalSec
+            val progress = (d.progressFraction + progressDelta).coerceIn(0f, 1f)
+            val remaining = ((1f - progress) * d.etaMinutesTotal).roundToInt().coerceAtLeast(0)
             val milesDone = (d.distanceMiles * progress).roundToInt().coerceIn(0, d.distanceMiles)
             val fuelSoFar = d.estimatedFuelBurnGal * progress
             val oilSoFar = d.estimatedOilBurnQt * progress
@@ -319,7 +480,7 @@ class JobSimulationController(
                 lastTickAtMillis = now,
             )
 
-            if (remaining <= 0 || progress >= 1f) {
+            if (progress >= 1f) {
                 finished += updated.copy(
                     milesCompleted = d.distanceMiles,
                     progressFraction = 1f,

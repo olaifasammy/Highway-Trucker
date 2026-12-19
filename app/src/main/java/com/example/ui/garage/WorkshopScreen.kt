@@ -45,10 +45,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -202,20 +211,67 @@ private fun WorkshopRosterView(
     val trucksNeedingService = uiState.trucks.filter { it.serviceCostDollars > 0 }
     val trailersNeedingService = uiState.trailers.filter { it.serviceCostDollars > 0 }
     val needsServiceCount = trucksNeedingService.size + trailersNeedingService.size
+    val criticalCount = trucksNeedingService.count { t ->
+        t.overallCondition < 50 || TruckPartType.entries.any { t.partHealth(it) < 40 }
+    } + trailersNeedingService.count { tr ->
+        tr.overallCondition < 50 || TrailerPartType.entries.any { tr.partHealth(it) < 40 }
+    }
+
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var sortByWear by rememberSaveable { mutableStateOf(true) }
+    var onlyCritical by rememberSaveable { mutableStateOf(false) }
 
     val showTrucks = uiState.workshopFilter != WorkshopVehicleFilter.TRAILERS
     val showTrailers = uiState.workshopFilter != WorkshopVehicleFilter.TRACTORS
 
-    val filteredTrucks = if (uiState.workshopHasScanned && showTrucks) {
-        trucksNeedingService
-    } else {
-        emptyList()
+    val filteredTrucks = remember(uiState.workshopHasScanned, showTrucks, trucksNeedingService, searchQuery, sortByWear, onlyCritical) {
+        if (!uiState.workshopHasScanned || !showTrucks) {
+            emptyList()
+        } else {
+            trucksNeedingService
+                .filter { t ->
+                    val minPart = TruckPartType.entries.minOf { t.partHealth(it) }
+                    val matchesCrit = !onlyCritical || t.overallCondition < 50 || minPart < 40
+                    val q = searchQuery.trim().lowercase()
+                    val matchesQuery = q.isEmpty() ||
+                        t.name.lowercase().contains(q) ||
+                        t.unitCode.lowercase().contains(q) ||
+                        t.manufacturer.lowercase().contains(q)
+                    matchesCrit && matchesQuery
+                }
+                .let { list ->
+                    if (sortByWear) {
+                        list.sortedBy { t -> TruckPartType.entries.minOf { t.partHealth(it) } }
+                    } else {
+                        list.sortedByDescending { it.odometerMiles }
+                    }
+                }
+        }
     }
 
-    val filteredTrailers = if (uiState.workshopHasScanned && showTrailers) {
-        trailersNeedingService
-    } else {
-        emptyList()
+    val filteredTrailers = remember(uiState.workshopHasScanned, showTrailers, trailersNeedingService, searchQuery, sortByWear, onlyCritical) {
+        if (!uiState.workshopHasScanned || !showTrailers) {
+            emptyList()
+        } else {
+            trailersNeedingService
+                .filter { tr ->
+                    val minPart = TrailerPartType.entries.minOf { tr.partHealth(it) }
+                    val matchesCrit = !onlyCritical || tr.overallCondition < 50 || minPart < 40
+                    val q = searchQuery.trim().lowercase()
+                    val matchesQuery = q.isEmpty() ||
+                        tr.name.lowercase().contains(q) ||
+                        tr.unitCode.lowercase().contains(q) ||
+                        tr.category.lowercase().contains(q)
+                    matchesCrit && matchesQuery
+                }
+                .let { list ->
+                    if (sortByWear) {
+                        list.sortedBy { tr -> TrailerPartType.entries.minOf { tr.partHealth(it) } }
+                    } else {
+                        list.sortedBy { it.dotDaysRemaining }
+                    }
+                }
+        }
     }
 
     Column(
@@ -385,9 +441,18 @@ private fun WorkshopRosterView(
             ) {
                 FilterPillChip(
                     label = "Need Service ($needsServiceCount)",
-                    selected = uiState.workshopFilter == WorkshopVehicleFilter.ALL,
+                    selected = uiState.workshopFilter == WorkshopVehicleFilter.ALL && !onlyCritical,
                     tag = "workshop_filter_all",
-                    onClick = { onSelectFilter(WorkshopVehicleFilter.ALL) },
+                    onClick = {
+                        onlyCritical = false
+                        onSelectFilter(WorkshopVehicleFilter.ALL)
+                    },
+                )
+                FilterPillChip(
+                    label = "Critical ($criticalCount)",
+                    selected = onlyCritical,
+                    tag = "workshop_filter_critical",
+                    onClick = { onlyCritical = !onlyCritical },
                 )
                 FilterPillChip(
                     label = "Tractors (${trucksNeedingService.size})",
@@ -402,12 +467,65 @@ private fun WorkshopRosterView(
                     onClick = { onSelectFilter(WorkshopVehicleFilter.TRAILERS) },
                 )
                 FilterPillChip(
+                    label = if (sortByWear) "Sort: Most Worn" else "Sort: Odometer",
+                    selected = false,
+                    tag = "workshop_sort_toggle",
+                    onClick = { sortByWear = !sortByWear },
+                )
+                FilterPillChip(
                     label = "Re-scan",
                     selected = false,
                     tag = "workshop_rescan_button",
                     onClick = onScanFleet,
                 )
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = "Search unit #, model, or manufacturer...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = TextSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { searchQuery = "" },
+                        )
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ElectricCyan,
+                    unfocusedBorderColor = PillBorder,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedContainerColor = Color(0xFF10151F),
+                    unfocusedContainerColor = Color(0xFF10151F),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("workshop_search_field"),
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -468,17 +586,29 @@ private fun WorkshopRosterView(
                             )
                         }
                         items(items = filteredTrucks, key = { "ws_trk_${it.id}" }) { truck ->
+                            val wornParts = TruckPartType.entries
+                                .map { it to truck.partHealth(it) }
+                                .filter { it.second < 85 }
+                                .sortedBy { it.second }
                             val minPart = TruckPartType.entries.minByOrNull { truck.partHealth(it) }
                             val minHealth = minPart?.let { truck.partHealth(it) } ?: truck.overallCondition
+                            val tierLabel = when {
+                                minHealth < 40 || truck.overallCondition < 50 -> "CRITICAL"
+                                minHealth < 75 || truck.overallCondition < 85 -> "SERVICE DUE"
+                                else -> "INSPECT"
+                            }
+                            val flaggedSummary = if (wornParts.isNotEmpty()) {
+                                "$tierLabel · " + wornParts.take(2).joinToString(", ") { "${it.first.label} (${it.second}%)" }
+                            } else if (minPart != null && minHealth < 100) {
+                                "$tierLabel · Lowest: ${minPart.label} ($minHealth%)"
+                            } else {
+                                "Service Recommended"
+                            }
                             WorkshopRosterCard(
                                 unitCode = truck.unitCode,
                                 title = truck.name,
-                                subtitle = "${truck.tuningTier.label} · ${truck.axleConfig.storageKey} · ${truck.cablingPackage.shortLabel}",
-                                lowestHealthLabel = if (minHealth < 100 && minPart != null) {
-                                    "Lowest: ${minPart.label} ($minHealth%)"
-                                } else {
-                                    "Service Recommended"
-                                },
+                                subtitle = "${truck.manufacturer} · ${truck.horsepower} HP · ${truck.odometerMiles / 1000}k mi",
+                                lowestHealthLabel = flaggedSummary,
                                 overhaulCost = truck.serviceCostDollars,
                                 drawableRes = truck.drawableRes,
                                 livery = truck.livery,

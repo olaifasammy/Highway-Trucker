@@ -18,6 +18,7 @@ import com.example.data.PersistedCityHallState
 import com.example.data.PersistedGarageState
 import com.example.data.PersistedJobEngineState
 import com.example.data.QueuedFreightJob
+import com.example.data.CentralLogEntry
 import com.example.data.CompletedJobRecord
 import com.example.data.calculateCarrierSafetyScore
 import com.example.data.evaluateDispatchFeasibility
@@ -42,7 +43,7 @@ enum class DispatchTab(val title: String) {
     QUEUED("Job Queue"),
     ACTIVE("Active Fleet"),
     TERMINAL_LTL("Terminal LTL"),
-    COMPLETED("BOL Ledger"),
+    COMPLETED("Central Log"),
 }
 
 @Immutable
@@ -53,6 +54,7 @@ data class DispatchUiState(
     val queuedJobs: List<QueuedFreightJob> = emptyList(),
     val activeRoutes: List<DispatchedJob> = emptyList(),
     val completedJobs: List<CompletedJobRecord> = emptyList(),
+    val centralLogs: List<CentralLogEntry> = emptyList(),
     val spotBoardJobs: List<QueuedFreightJob> = defaultSpotBoardJobs(),
     val regionalLtlJobs: List<RegionalFreight> = defaultRegionalLtlJobs(0),
     val trucks: List<GarageTruck> = emptyList(),
@@ -123,20 +125,33 @@ class DispatchViewModel(
             garage.trailers.sumOf { it.dailyOverheadDollars }
 
         val assigningJob = local.assigningJob
-        val resolvedTruckId = local.selectedTruckId
-            ?.takeIf { tid -> garage.trucks.any { it.id == tid } }
-            ?: idleTrucks.firstOrNull { it.attachedTrailerId != null }?.id
-            ?: idleTrucks.firstOrNull()?.id
-        val resolvedDriverId = local.selectedDriverId
-            ?.takeIf { did -> allDrivers.any { it.id == did } }
-            ?: garage.trucks.firstOrNull { it.id == resolvedTruckId }?.assignedDriverId
-                ?.takeIf { did -> did !in busyDriverIds }
-            ?: idleDrivers.firstOrNull()?.id
+        val matchingIdleTrucks = if (assigningJob != null && assigningJob.recommendedTrailerType != null) {
+            val unattachedMatchingTrailers = garage.trailers.filter { trl ->
+                val attachedElsewhere = garage.trucks.any { it.attachedTrailerId == trl.id }
+                val enRoute = activeEnRoute.any { it.trailerId == trl.id }
+                !attachedElsewhere && !enRoute && trl.bodyType == assigningJob.recommendedTrailerType
+            }
+            idleTrucks.filter { truck ->
+                val trailer = truck.attachedTrailerId?.let { tid -> garage.trailers.firstOrNull { it.id == tid } }
+                trailer?.bodyType == assigningJob.recommendedTrailerType ||
+                    unattachedMatchingTrailers.any { it.id != trailer?.id }
+            }
+        } else {
+            idleTrucks
+        }
 
-        val feasibility = if (assigningJob != null && resolvedTruckId != null && resolvedDriverId != null) {
+        val resolvedTruckId = local.selectedTruckId
+            ?.takeIf { tid -> matchingIdleTrucks.any { it.id == tid } }
+            ?: matchingIdleTrucks.firstOrNull { it.attachedTrailerId != null && it.assignedDriverId != null }?.id
+            ?: matchingIdleTrucks.firstOrNull { it.attachedTrailerId != null }?.id
+            ?: matchingIdleTrucks.firstOrNull()?.id
+        val resolvedDriverId = garage.trucks.firstOrNull { it.id == resolvedTruckId }?.assignedDriverId
+            ?.takeIf { did -> did !in busyDriverIds }
+
+        val feasibility = if (assigningJob != null && resolvedTruckId != null) {
             val truck = garage.trucks.firstOrNull { it.id == resolvedTruckId }
-            val driver = allDrivers.firstOrNull { it.id == resolvedDriverId }
-            if (truck != null && driver != null) {
+            val driver = resolvedDriverId?.let { did -> allDrivers.firstOrNull { it.id == did } }
+            if (truck != null) {
                 val trailer = truck.attachedTrailerId?.let { tid -> garage.trailers.firstOrNull { it.id == tid } }
                 evaluateDispatchFeasibility(
                     job = assigningJob,
@@ -174,6 +189,7 @@ class DispatchViewModel(
             queuedJobs = engine.queuedJobs,
             activeRoutes = activeEnRoute,
             completedJobs = engine.completedJobs,
+            centralLogs = engine.centralLogs,
             regionalLtlJobs = local.regionalLtlJobs,
             trucks = garage.trucks,
             trailers = garage.trailers,
@@ -310,8 +326,9 @@ class DispatchViewModel(
             localState.update { it.copy(statusNotice = "Select an available tractor first.") }
             return
         }
-        val driverId = state.selectedDriverId ?: run {
-            localState.update { it.copy(statusNotice = "Select an idle CDL driver first.") }
+        val truck = state.trucks.firstOrNull { it.id == truckId }
+        val driverId = truck?.assignedDriverId ?: run {
+            localState.update { it.copy(statusNotice = "Assign a CDL driver to ${truck?.unitCode ?: "this tractor"} in Garage or Drivers first.") }
             return
         }
 

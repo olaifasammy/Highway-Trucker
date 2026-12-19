@@ -75,6 +75,7 @@ data class DispatchedJob(
     val estimatedMpg: Float = 7.5f,
     val enRouteRefuelGallons: Float = 0f,
     val enRouteRefuelCostDollars: Int = 0,
+    val dispatchedDay: Int = 1,
     val status: DispatchJobStatus = DispatchJobStatus.EN_ROUTE,
     val startedAtMillis: Long = System.currentTimeMillis(),
     val lastTickAtMillis: Long = System.currentTimeMillis(),
@@ -102,10 +103,22 @@ data class CompletedJobRecord(
 )
 
 @Immutable
+data class CentralLogEntry(
+    val id: String,
+    val day: Int,
+    val timestampMillis: Long,
+    val category: String,
+    val title: String,
+    val detail: String,
+    val amountDollars: Int? = null,
+)
+
+@Immutable
 data class PersistedJobEngineState(
     val queuedJobs: List<QueuedFreightJob> = emptyList(),
     val activeDispatches: List<DispatchedJob> = emptyList(),
     val completedJobs: List<CompletedJobRecord> = emptyList(),
+    val centralLogs: List<CentralLogEntry> = emptyList(),
     val hiredDrivers: List<FleetDriver> = emptyList(),
     val accruedIftaFuelTaxDollars: Int = 0,
     val accruedMileageTaxDollars: Int = 0,
@@ -136,7 +149,7 @@ fun evaluateDispatchFeasibility(
     job: QueuedFreightJob,
     truck: GarageTruck,
     trailer: GarageTrailer?,
-    driver: FleetDriver,
+    driver: FleetDriver?,
     cityHallState: PersistedCityHallState,
     activeDispatches: List<DispatchedJob>,
     safetyScore: Int,
@@ -147,10 +160,18 @@ fun evaluateDispatchFeasibility(
     val blockers = mutableListOf<String>()
     val warnings = mutableListOf<String>()
 
+    if (truck.isInDelivery) {
+        blockers += "${truck.unitCode} is still in delivery transit (${truck.deliveryEtaMinutes}m remaining)."
+    }
+    if (trailer?.isInDelivery == true) {
+        blockers += "${trailer.unitCode} is still in delivery transit (${trailer.deliveryEtaMinutes}m remaining)."
+    }
     if (activeDispatches.any { it.truckId == truck.id && it.status == DispatchJobStatus.EN_ROUTE }) {
         blockers += "${truck.unitCode} is already en route."
     }
-    if (activeDispatches.any { it.driverId == driver.id && it.status == DispatchJobStatus.EN_ROUTE }) {
+    if (driver == null) {
+        blockers += "No CDL driver assigned to ${truck.unitCode}. Assign one in Garage or Drivers Roster."
+    } else if (activeDispatches.any { it.driverId == driver.id && it.status == DispatchJobStatus.EN_ROUTE }) {
         blockers += "${driver.name} is already driving another route."
     }
     if (truck.overallCondition < 25) {
@@ -178,7 +199,7 @@ fun evaluateDispatchFeasibility(
     }
 
     if (job.recommendedTrailerType != null && trailer != null && trailer.bodyType != job.recommendedTrailerType) {
-        warnings += "Recommended trailer: ${job.recommendedTrailerType.displayCategory} (currently hitched: ${trailer.bodyType.displayCategory})."
+        blockers += "Requires ${job.recommendedTrailerType.displayCategory} trailer (currently hitched: ${trailer.bodyType.displayCategory})."
     }
     if (job.isBonded && cityHallState.authorityTier != OperatingAuthorityTier.CROSS_BORDER) {
         warnings += "Bonded freight without AUTH-IV incurs 15% customs broker fee."
@@ -243,7 +264,8 @@ fun evaluateDispatchFeasibility(
     val avgSpeedMph = (truck.governorMph * modeSpeedFactor).coerceIn(38f, 72f)
     val etaMinutes = ((job.distanceMiles.toFloat() / avgSpeedMph) * 60f).roundToInt().coerceAtLeast(12)
     val shiftFraction = (etaMinutes / 480f).coerceIn(0.25f, 2.5f)
-    val driverWage = (driver.dailyWageDollars * shiftFraction).roundToInt()
+    val baseDriverWage = driver?.dailyWageDollars ?: 220
+    val driverWage = (baseDriverWage * shiftFraction).roundToInt()
 
     val depotFuelGallonsCost = ((sim.gallonsBurned - sim.enRouteRefuelGallons).coerceAtLeast(0f) *
         fuelStorage.dieselAvgCostPerGal).roundToInt()

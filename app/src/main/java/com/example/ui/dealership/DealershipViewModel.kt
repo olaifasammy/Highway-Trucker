@@ -3,8 +3,10 @@ package com.example.ui.dealership
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.CentralLogEntry
 import com.example.data.CompanyRepository
 import com.example.data.GarageRepository
+import com.example.data.JobEngineRepository
 import com.example.ui.garage.AxleConfiguration
 import com.example.ui.garage.CablingPackage
 import com.example.ui.garage.RearAxleRatio
@@ -13,12 +15,14 @@ import com.example.ui.garage.VehicleLivery
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class DealershipViewModel(
     private val garageRepository: GarageRepository,
     private val companyRepository: CompanyRepository,
+    private val jobEngineRepository: JobEngineRepository? = null,
 ) : ViewModel() {
 
     private val _truckState = MutableStateFlow(TruckDealershipUiState())
@@ -200,6 +204,15 @@ class DealershipViewModel(
         }
     }
 
+    fun onSelectBundledTrailer(trailerListingId: String?) {
+        _truckState.update {
+            it.copy(
+                configurator = it.configurator.copy(bundledTrailerId = trailerListingId),
+                purchaseNotice = null,
+            )
+        }
+    }
+
     fun onDismissTruckNotice() {
         _truckState.update { it.copy(purchaseNotice = null) }
     }
@@ -208,29 +221,65 @@ class DealershipViewModel(
         val state = _truckState.value
         val listing = state.selectedListing ?: return
         val preview = calculateConfiguredTruck(listing, state.configurator)
+        val bundledTrailerListing = state.configurator.bundledTrailerId?.let { tid ->
+            _trailerState.value.listings.firstOrNull { it.id == tid }
+        }
+        val totalCost = preview.totalPriceDollars + (bundledTrailerListing?.priceDollars ?: 0)
+        val deliverySimMinutes = 5
 
         viewModelScope.launch {
             val approved = companyRepository.purchaseAsset(
-                costDollars = preview.totalPriceDollars,
+                costDollars = totalCost,
                 rigDelta = 1,
             )
             if (!approved) {
                 _truckState.update {
-                    it.copy(purchaseNotice = "Insufficient working capital for configured ${listing.name}.")
+                    it.copy(purchaseNotice = "Insufficient working capital ($${totalCost}) for configured ${listing.name}.")
                 }
                 return@launch
             }
+            val now = System.currentTimeMillis()
             val nextNum = _truckState.value.ownedTruckCount + 1
-            val owned = preview.toOwnedTruck(
+            var ownedTruck = preview.toOwnedTruck(
                 listing = listing,
                 config = state.configurator,
                 nextIndex = nextNum,
-                uniqueId = "trk_${nextNum}_${System.currentTimeMillis()}",
+                uniqueId = "trk_${nextNum}_$now",
+            ).copy(deliveryEtaMinutes = deliverySimMinutes)
+
+            if (bundledTrailerListing != null) {
+                val nextTrlNum = _trailerState.value.ownedTrailerCount + 1
+                val ownedTrailer = bundledTrailerListing.toOwnedTrailer(
+                    nextIndex = nextTrlNum,
+                    uniqueId = "trl_${nextTrlNum}_$now",
+                ).copy(deliveryEtaMinutes = deliverySimMinutes)
+                garageRepository.addPurchasedTrailer(ownedTrailer)
+                ownedTruck = ownedTruck.copy(attachedTrailerId = ownedTrailer.id)
+            }
+            garageRepository.addPurchasedTruck(ownedTruck)
+            val day = companyRepository.activeCompany.first()?.day ?: 1
+            jobEngineRepository?.appendLog(
+                CentralLogEntry(
+                    id = "log_buy_trk_$now",
+                    day = day,
+                    timestampMillis = now,
+                    category = "FLEET",
+                    title = if (bundledTrailerListing != null) {
+                        "Ordered ${ownedTruck.unitCode} + ${bundledTrailerListing.name}"
+                    } else {
+                        "Ordered Tractor ${ownedTruck.unitCode} (${ownedTruck.name})"
+                    },
+                    detail = "In delivery transit (${deliverySimMinutes}m ETA) · Paid $$totalCost",
+                    amountDollars = -totalCost,
+                ),
             )
-            garageRepository.addPurchasedTruck(owned)
             _truckState.update {
                 it.copy(
-                    purchaseNotice = "Order fulfilled! ${owned.unitCode} (${owned.name}) delivered to Heavy Garage.",
+                    purchaseNotice = if (bundledTrailerListing != null) {
+                        "Order placed! ${ownedTruck.unitCode} + ${bundledTrailerListing.name} in transit (${deliverySimMinutes}m ETA)."
+                    } else {
+                        "Order placed! ${ownedTruck.unitCode} (${ownedTruck.name}) in transit (${deliverySimMinutes}m ETA)."
+                    },
                 )
             }
         }
@@ -256,6 +305,7 @@ class DealershipViewModel(
 
     fun onPurchaseTrailer(listingId: String) {
         val listing = _trailerState.value.listings.firstOrNull { it.id == listingId } ?: return
+        val deliverySimMinutes = 4
         viewModelScope.launch {
             val approved = companyRepository.purchaseAsset(
                 costDollars = listing.priceDollars,
@@ -267,15 +317,28 @@ class DealershipViewModel(
                 }
                 return@launch
             }
+            val now = System.currentTimeMillis()
             val nextNum = _trailerState.value.ownedTrailerCount + 1
             val owned = listing.toOwnedTrailer(
                 nextIndex = nextNum,
-                uniqueId = "trl_${nextNum}_${System.currentTimeMillis()}",
-            )
+                uniqueId = "trl_${nextNum}_$now",
+            ).copy(deliveryEtaMinutes = deliverySimMinutes)
             garageRepository.addPurchasedTrailer(owned)
+            val day = companyRepository.activeCompany.first()?.day ?: 1
+            jobEngineRepository?.appendLog(
+                CentralLogEntry(
+                    id = "log_buy_trl_$now",
+                    day = day,
+                    timestampMillis = now,
+                    category = "FLEET",
+                    title = "Ordered Trailer ${owned.unitCode} (${owned.name})",
+                    detail = "In delivery transit (${deliverySimMinutes}m ETA) · Paid $${listing.priceDollars}",
+                    amountDollars = -listing.priceDollars,
+                ),
+            )
             _trailerState.update {
                 it.copy(
-                    purchaseNotice = "${owned.unitCode} (${owned.name}) delivered to Company Storage.",
+                    purchaseNotice = "${owned.unitCode} (${owned.name}) dispatched to Company Storage (${deliverySimMinutes}m ETA).",
                 )
             }
         }
@@ -285,11 +348,12 @@ class DealershipViewModel(
         fun provideFactory(
             garageRepository: GarageRepository,
             companyRepository: CompanyRepository,
+            jobEngineRepository: JobEngineRepository? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return DealershipViewModel(garageRepository, companyRepository) as T
+                    return DealershipViewModel(garageRepository, companyRepository, jobEngineRepository) as T
                 }
             }
     }

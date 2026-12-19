@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
             companyRepository = companyRepository,
             garageRepository = garageRepository,
             cityHallRepository = cityHallRepository,
+            bankRepository = bankRepository,
         )
     }
 
@@ -106,13 +107,21 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val welcomeViewModel: WelcomeViewModel = viewModel(
-                factory = WelcomeViewModel.provideFactory(companyRepository),
+                factory = WelcomeViewModel.provideFactory(
+                    repository = companyRepository,
+                    onResetAllState = {
+                        garageRepository.clearAll()
+                        cityHallRepository.clearCityHall()
+                        bankRepository.clearBankState()
+                        jobEngineRepository.clearAll()
+                    },
+                ),
             )
             val garageViewModel: GarageViewModel = viewModel(
                 factory = GarageViewModel.provideFactory(garageRepository, companyRepository, jobEngineRepository),
             )
             val dealershipViewModel: DealershipViewModel = viewModel(
-                factory = DealershipViewModel.provideFactory(garageRepository, companyRepository),
+                factory = DealershipViewModel.provideFactory(garageRepository, companyRepository, jobEngineRepository),
             )
             val governmentViewModel: GovernmentViewModel = viewModel(
                 factory = GovernmentViewModel.provideFactory(
@@ -274,6 +283,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenBank = { currentRoute = AppRoute.BANK },
                                 onOpenGovernment = { currentRoute = AppRoute.GOVERNMENT },
                                 onOpenDispatchTerminal = { currentRoute = AppRoute.DISPATCH },
+                                onAssignDriverToTruck = companyOfficeViewModel::assignDriverToTruck,
                                 onDismissNotice = companyOfficeViewModel::dismissNotice,
                                 onExit = { currentRoute = AppRoute.DASHBOARD },
                             )
@@ -370,6 +380,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectFullOption = dealershipViewModel::onSelectFullOption,
                                 onResetFactoryStandard = dealershipViewModel::onResetFactoryStandard,
                                 onNicknameChanged = dealershipViewModel::onNicknameChanged,
+                                onSelectBundledTrailer = dealershipViewModel::onSelectBundledTrailer,
                                 onPurchaseConfiguredTruck = dealershipViewModel::onPurchaseConfiguredTruck,
                                 onDismissNotice = dealershipViewModel::onDismissTruckNotice,
                                 onExit = { currentRoute = AppRoute.DASHBOARD },

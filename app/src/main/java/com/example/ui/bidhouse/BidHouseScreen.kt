@@ -361,9 +361,13 @@ private fun AuctionLotCard(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Cond ${lot.conditionPercent}% · ${lot.mileageLabel} · ${lot.roundsRemaining} rounds left",
+                        text = when {
+                            lot.closedAsSoldToRival -> "Cond ${lot.conditionPercent}% · ${lot.mileageLabel} · SOLD TO RIVAL"
+                            lot.secondsRemaining <= 0 -> "Cond ${lot.conditionPercent}% · ${lot.mileageLabel} · CLOSING..."
+                            else -> "Cond ${lot.conditionPercent}% · ${lot.mileageLabel} · ${lot.secondsRemaining}s left"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = ElectricCyan,
+                        color = if (lot.closedAsSoldToRival) Color(0xFFF04438) else ElectricCyan,
                     )
                 }
             }
@@ -404,20 +408,21 @@ private fun AuctionLotCard(
             ) {
                 OutlinedButton(
                     onClick = onBid,
+                    enabled = !lot.closedAsSoldToRival && !lot.playerIsHighestBidder,
                     border = BorderStroke(1.dp, HighwayGold.copy(alpha = 0.6f)),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("bid_place_${lot.id}"),
                 ) {
-                    val bidTarget = if (lot.playerIsHighestBidder) {
-                        lot.currentBidDollars
-                    } else {
-                        lot.currentBidDollars + lot.bidIncrementDollars
-                    }
+                    val bidTarget = lot.currentBidDollars + lot.bidIncrementDollars
                     Text(
-                        text = if (lot.playerIsHighestBidder) "Confirm (${lot.roundsRemaining}r)" else "Bid ${formatCurrency(bidTarget)}",
-                        color = HighwayGold,
+                        text = when {
+                            lot.closedAsSoldToRival -> "Closed"
+                            lot.playerIsHighestBidder -> "Leading (${lot.secondsRemaining}s)"
+                            else -> "Bid ${formatCurrency(bidTarget)}"
+                        },
+                        color = if (lot.playerIsHighestBidder) EmeraldGreen else HighwayGold,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                     )
@@ -425,6 +430,7 @@ private fun AuctionLotCard(
 
                 Button(
                     onClick = onBuyout,
+                    enabled = !lot.closedAsSoldToRival,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ElectricCyan,
                         contentColor = Color(0xFF0A0D13),

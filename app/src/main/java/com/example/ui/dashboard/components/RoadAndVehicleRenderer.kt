@@ -43,8 +43,8 @@ enum class RoofStyle {
 }
 
 /**
- * Draws realistic nocturnal ocean water with deep shipping channel bathymetry,
- * coastal shallows, gentle wave crests, and moonlit water shimmer.
+ * Draws realistic sunlit daytime ocean water with coastal shallows,
+ * deeper shipping channel bathymetry, and crisp sunlit wave ripples.
  */
 fun DrawScope.drawRealisticWaterBackground(
     canvasWidth: Float,
@@ -52,15 +52,15 @@ fun DrawScope.drawRealisticWaterBackground(
     waterPhase: Float,
     scale: Float,
 ) {
-    // Deep-to-coastal bathymetric ocean gradient
+    // Sunlit coastal-to-channel bathymetric ocean gradient
     drawRect(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFF14384E),
-                Color(0xFF0C2334),
-                Color(0xFF06131E),
+                Color(0xFF3A8EAE),
+                Color(0xFF266D8B),
+                Color(0xFF1A526B),
             ),
-            center = Offset(canvasWidth * 0.42f, canvasHeight * 0.48f),
+            center = Offset(canvasWidth * 0.44f, canvasHeight * 0.48f),
             radius = maxOf(canvasWidth, canvasHeight) * 0.78f,
         ),
     )
@@ -69,8 +69,8 @@ fun DrawScope.drawRealisticWaterBackground(
     drawRect(
         brush = Brush.horizontalGradient(
             colors = listOf(
-                Color(0xFF05111B),
-                Color(0xFF091B29).copy(alpha = 0.85f),
+                Color(0xFF154257),
+                Color(0xFF1C5670).copy(alpha = 0.80f),
                 Color.Transparent,
             ),
             startX = 0f,
@@ -80,7 +80,7 @@ fun DrawScope.drawRealisticWaterBackground(
         size = Size(canvasWidth * 0.20f, canvasHeight),
     )
 
-    // Organic rolling wave crests & moonlit surface ripples across the water
+    // Organic rolling wave crests & sunlit surface ripples across the water
     val waveCount = 30
     for (i in 0 until waveCount) {
         val baseY = (i / waveCount.toFloat()) * canvasHeight
@@ -90,7 +90,7 @@ fun DrawScope.drawRealisticWaterBackground(
             val sx = (col * canvasWidth * 0.24f + driftX + (i % 3) * 29f) % (canvasWidth + segmentW) - segmentW
             val waveOffsetY = sin((waterPhase * 6.283f + i * 0.8f + col).toDouble()).toFloat() * 1.8f * scale
             drawLine(
-                color = Color(0xFF38BDF8).copy(alpha = if ((i + col) % 3 == 0) 0.11f else 0.05f),
+                color = Color(0xFFE0F2FE).copy(alpha = if ((i + col) % 3 == 0) 0.16f else 0.08f),
                 start = Offset(sx, baseY + waveOffsetY),
                 end = Offset(sx + segmentW, baseY + waveOffsetY + 1.1f * scale),
                 strokeWidth = 1.15f * scale,
@@ -550,23 +550,31 @@ fun DrawScope.drawLandscapedPark(
     treeOffsets: List<Pair<Float, Float>>,
 ) {
     drawRoundRect(
-        color = Color(0xFF1A3327),
+        color = Color(0xFF6EA15D),
         topLeft = topLeft,
         size = size,
         cornerRadius = CornerRadius(5f * scale),
     )
-    // Winding park footpath
+    drawRoundRect(
+        color = Color(0xFF538246).copy(alpha = 0.55f),
+        topLeft = topLeft,
+        size = size,
+        cornerRadius = CornerRadius(5f * scale),
+        style = Stroke(1.0f * scale),
+    )
+    // Winding sunlit stone park footpath
     drawLine(
-        color = Color(0xFF4B5563).copy(alpha = 0.65f),
+        color = Color(0xFFD5DCE2),
         start = Offset(topLeft.x + size.width * 0.12f, topLeft.y + size.height * 0.75f),
         end = Offset(topLeft.x + size.width * 0.88f, topLeft.y + size.height * 0.25f),
-        strokeWidth = 2.0f * scale,
+        strokeWidth = 2.4f * scale,
     )
     treeOffsets.forEach { (fx, fy) ->
         val tc = Offset(topLeft.x + size.width * fx, topLeft.y + size.height * fy)
-        drawCircle(Color.Black.copy(alpha = 0.28f), 4.6f * scale, Offset(tc.x + 1.4f * scale, tc.y + 1.8f * scale))
-        drawCircle(Color(0xFF1F4E37), 4.4f * scale, tc)
-        drawCircle(Color(0xFF2D6A4F), 2.8f * scale, Offset(tc.x - 0.6f * scale, tc.y - 0.6f * scale))
+        // Soft SE cast shadow
+        drawCircle(Color(0xFF0F172A).copy(alpha = 0.16f), 4.7f * scale, Offset(tc.x + 1.8f * scale, tc.y + 2.2f * scale))
+        drawCircle(Color(0xFF3E7B3B), 4.4f * scale, tc)
+        drawCircle(Color(0xFF64AD57), 2.8f * scale, Offset(tc.x - 0.7f * scale, tc.y - 0.7f * scale))
     }
 }
 
@@ -606,39 +614,39 @@ fun DrawScope.drawTexturedBuildingRoof(
 ) {
     val cr = CornerRadius(3.2f * scale)
     val elev = elevation.coerceIn(0.6f, 2.2f)
-    val shadowDx = 3.2f * scale * elev
-    val shadowDy = 4.2f * scale * elev
+    val shadowDx = 3.4f * scale * elev
+    val shadowDy = 4.4f * scale * elev
 
-    // 1. Multi-pass soft penumbra drop shadow (south-east directional light)
+    // 1. Soft daytime penumbra cast shadow (afternoon sun from NW -> SE)
     drawRoundRect(
-        color = Color.Black.copy(alpha = 0.16f),
+        color = Color(0xFF0F172A).copy(alpha = 0.08f),
         topLeft = Offset(topLeft.x + shadowDx * 1.45f, topLeft.y + shadowDy * 1.45f),
-        size = Size(size.width + 2.2f * scale, size.height + 2.2f * scale),
+        size = Size(size.width + 2.0f * scale, size.height + 2.0f * scale),
         cornerRadius = CornerRadius(5f * scale),
     )
     drawRoundRect(
-        color = Color.Black.copy(alpha = 0.26f),
-        topLeft = Offset(topLeft.x + shadowDx * 1.05f, topLeft.y + shadowDy * 1.05f),
-        size = Size(size.width + 0.8f * scale, size.height + 0.8f * scale),
+        color = Color(0xFF0F172A).copy(alpha = 0.14f),
+        topLeft = Offset(topLeft.x + shadowDx * 1.0f, topLeft.y + shadowDy * 1.0f),
+        size = Size(size.width + 0.6f * scale, size.height + 0.6f * scale),
         cornerRadius = CornerRadius(4f * scale),
     )
     drawRoundRect(
-        color = Color.Black.copy(alpha = 0.42f),
-        topLeft = Offset(topLeft.x + shadowDx * 0.55f, topLeft.y + shadowDy * 0.55f),
+        color = Color(0xFF0F172A).copy(alpha = 0.20f),
+        topLeft = Offset(topLeft.x + shadowDx * 0.50f, topLeft.y + shadowDy * 0.50f),
         size = size,
         cornerRadius = cr,
     )
 
-    // 2. 2.5D Extruded Facade Skirt (gives real top-down height/volume)
+    // 2. 2.5D Extruded Facade Skirt (sunlit daytime masonry/steel wall)
     val skirtH = (2.6f * scale * elev).coerceAtMost(8f * scale)
     drawRoundRect(
-        color = Color(0xFF0F141C),
+        color = Color(0xFF475569),
         topLeft = Offset(topLeft.x + 1.0f * scale, topLeft.y + skirtH),
         size = size,
         cornerRadius = cr,
     )
     drawRoundRect(
-        color = baseColor.copy(alpha = 0.55f),
+        color = baseColor.copy(alpha = 0.72f),
         topLeft = Offset(topLeft.x + 0.5f * scale, topLeft.y + skirtH * 0.65f),
         size = size,
         cornerRadius = cr,
@@ -926,13 +934,13 @@ fun DrawScope.drawStripedParkingLot(
     parkedCarIndices: List<Int> = emptyList(),
 ) {
     drawRoundRect(
-        color = Color(0xFF1F2630),
+        color = Color(0xFF545D68),
         topLeft = topLeft,
         size = size,
         cornerRadius = CornerRadius(3f * scale),
     )
 
-    val lineColor = Color.White.copy(alpha = 0.34f)
+    val lineColor = Color.White.copy(alpha = 0.62f)
     val carPalette = listOf(Color(0xFFE2E8F0), Color(0xFF60A5FA), Color(0xFFF87171), Color(0xFFFBBF24), Color(0xFF34D399))
 
     if (verticalStalls) {
@@ -1344,28 +1352,14 @@ private fun DrawScope.drawCarLights(
     isBraking: Boolean,
 ) {
     val headX = left + len
-    val cone = Path().apply {
-        moveTo(headX, top + wid * 0.15f)
-        lineTo(headX + 10f * scale, top - 1.8f * scale)
-        lineTo(headX + 10f * scale, top + wid + 1.8f * scale)
-        lineTo(headX, top + wid * 0.85f)
-        close()
-    }
-    drawPath(
-        path = cone,
-        brush = Brush.horizontalGradient(
-            colors = listOf(Color(0xFFFFF6D6).copy(alpha = 0.22f * alpha), Color.Transparent),
-            startX = headX,
-            endX = headX + 10f * scale,
-        ),
-    )
-    drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.95f * alpha), 0.95f * scale, Offset(headX, top + wid * 0.22f))
-    drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.95f * alpha), 0.95f * scale, Offset(headX, top + wid * 0.78f))
+    // Subtle daytime running lamps (no night headlight cones)
+    drawCircle(Color(0xFFFFFFFF).copy(alpha = 0.72f * alpha), 0.75f * scale, Offset(headX, top + wid * 0.22f))
+    drawCircle(Color(0xFFFFFFFF).copy(alpha = 0.72f * alpha), 0.75f * scale, Offset(headX, top + wid * 0.78f))
 
-    val tailAlpha = if (isBraking) 0.98f else 0.70f
-    val tailRadius = if (isBraking) 1.4f * scale else 0.95f * scale
-    drawCircle(Color(0xFFFF2E43).copy(alpha = tailAlpha * alpha), tailRadius, Offset(left, top + wid * 0.22f))
-    drawCircle(Color(0xFFFF2E43).copy(alpha = tailAlpha * alpha), tailRadius, Offset(left, top + wid * 0.78f))
+    val tailAlpha = if (isBraking) 0.95f else 0.48f
+    val tailRadius = if (isBraking) 1.25f * scale else 0.80f * scale
+    drawCircle(Color(0xFFDC2626).copy(alpha = tailAlpha * alpha), tailRadius, Offset(left, top + wid * 0.22f))
+    drawCircle(Color(0xFFDC2626).copy(alpha = tailAlpha * alpha), tailRadius, Offset(left, top + wid * 0.78f))
 }
 
 fun DrawScope.drawStreetLamp(
@@ -1544,4 +1538,118 @@ fun DrawScope.drawParkedTrailerOnly(
             }
         }
     }
+}
+
+/**
+ * Draws a fenced industrial or logistics yard with concrete pad, subtle perimeter fence,
+ * gate opening, and soft SE cast shadow.
+ */
+fun DrawScope.drawFencedYardPad(
+    topLeft: Offset,
+    size: Size,
+    scale: Float,
+    padColor: Color = Color(0xFFA4AEB8),
+    fenceColor: Color = Color(0xFF64748B),
+    accentBorder: Color? = null,
+) {
+    val cr = CornerRadius(4f * scale)
+    drawRoundRect(padColor, topLeft, size, cr)
+    drawRoundRect(
+        color = accentBorder ?: fenceColor.copy(alpha = 0.75f),
+        topLeft = topLeft,
+        size = size,
+        cornerRadius = cr,
+        style = Stroke(width = 1.2f * scale),
+    )
+    // Subtle expansion-joint lines on concrete yard
+    val midX = topLeft.x + size.width * 0.5f
+    val midY = topLeft.y + size.height * 0.5f
+    drawLine(Color.Black.copy(alpha = 0.06f), Offset(midX, topLeft.y + 3f * scale), Offset(midX, topLeft.y + size.height - 3f * scale), 0.8f * scale)
+    drawLine(Color.Black.copy(alpha = 0.06f), Offset(topLeft.x + 3f * scale, midY), Offset(topLeft.x + size.width - 3f * scale, midY), 0.8f * scale)
+}
+
+/**
+ * Draws a stack of wooden freight pallets / crates with soft cast shadow.
+ */
+fun DrawScope.drawPalletStack(
+    topLeft: Offset,
+    size: Size,
+    scale: Float,
+    crateColor: Color = Color(0xFFD97706),
+) {
+    drawRoundRect(
+        color = Color(0xFF0F172A).copy(alpha = 0.16f),
+        topLeft = Offset(topLeft.x + 1.4f * scale, topLeft.y + 1.8f * scale),
+        size = size,
+        cornerRadius = CornerRadius(1.2f * scale),
+    )
+    drawRoundRect(
+        color = crateColor,
+        topLeft = topLeft,
+        size = size,
+        cornerRadius = CornerRadius(1.2f * scale),
+    )
+    drawLine(
+        color = Color(0xFF78350F).copy(alpha = 0.45f),
+        start = Offset(topLeft.x + size.width * 0.5f, topLeft.y + 1f * scale),
+        end = Offset(topLeft.x + size.width * 0.5f, topLeft.y + size.height - 1f * scale),
+        strokeWidth = 0.8f * scale,
+    )
+}
+
+/**
+ * Draws a commercial waste dumpster or hazmat drum bin with soft shadow.
+ */
+fun DrawScope.drawYardDumpster(
+    topLeft: Offset,
+    scale: Float,
+    color: Color = Color(0xFF15803D),
+) {
+    val w = 5.4f * scale
+    val h = 3.6f * scale
+    drawRoundRect(
+        color = Color(0xFF0F172A).copy(alpha = 0.18f),
+        topLeft = Offset(topLeft.x + 1.0f * scale, topLeft.y + 1.3f * scale),
+        size = Size(w, h),
+        cornerRadius = CornerRadius(0.8f * scale),
+    )
+    drawRoundRect(color, topLeft, Size(w, h), CornerRadius(0.8f * scale))
+    drawRect(Color(0xFF1E293B), Offset(topLeft.x + 0.6f * scale, topLeft.y + 0.5f * scale), Size(w - 1.2f * scale, h * 0.45f))
+}
+
+/**
+ * Draws a covered fuel/teller canopy with bright roof and cast shadow.
+ */
+fun DrawScope.drawCanopyStructure(
+    topLeft: Offset,
+    size: Size,
+    scale: Float,
+    canopyColor: Color = Color(0xFFF1F5F9),
+    trimColor: Color = Color(0xFFEA580C),
+) {
+    val cr = CornerRadius(2.2f * scale)
+    drawRoundRect(
+        color = Color(0xFF0F172A).copy(alpha = 0.20f),
+        topLeft = Offset(topLeft.x + 2.2f * scale, topLeft.y + 2.8f * scale),
+        size = size,
+        cornerRadius = cr,
+    )
+    drawRoundRect(canopyColor, topLeft, size, cr)
+    drawRoundRect(trimColor, topLeft, size, cr, style = Stroke(1.3f * scale))
+}
+
+/**
+ * Draws a landscaped courtyard planter bed with green shrubs/trees.
+ */
+fun DrawScope.drawCourtyardPlanter(
+    topLeft: Offset,
+    size: Size,
+    scale: Float,
+) {
+    drawRoundRect(Color(0xFF6EA15D), topLeft, size, CornerRadius(2.5f * scale))
+    drawRoundRect(Color(0xFFCBD5E1), topLeft, size, CornerRadius(2.5f * scale), style = Stroke(0.9f * scale))
+    val c = Offset(topLeft.x + size.width * 0.5f, topLeft.y + size.height * 0.5f)
+    drawCircle(Color(0xFF0F172A).copy(alpha = 0.14f), 2.8f * scale, Offset(c.x + 1.0f * scale, c.y + 1.2f * scale))
+    drawCircle(Color(0xFF3E7B3B), 2.6f * scale, c)
+    drawCircle(Color(0xFF64AD57), 1.6f * scale, Offset(c.x - 0.4f * scale, c.y - 0.4f * scale))
 }

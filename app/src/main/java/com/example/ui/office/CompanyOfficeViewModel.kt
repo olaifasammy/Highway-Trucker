@@ -40,7 +40,10 @@ enum class CompanyOfficeTab(val title: String) {
 @Immutable
 data class DriverRosterEntry(
     val driver: FleetDriver,
+    val assignedTruckId: String?,
     val assignedTruckUnit: String?,
+    val assignedTruckName: String?,
+    val attachedTrailerLabel: String?,
     val activeRouteBol: String?,
     val activeRouteDest: String?,
 )
@@ -70,6 +73,7 @@ data class CompanyOfficeUiState(
     val unitsNeedingServiceCount: Int = 0,
     val activeRouteCount: Int = 0,
     val driverEntries: List<DriverRosterEntry> = emptyList(),
+    val unassignedTrucks: List<GarageTruck> = emptyList(),
     val activeLoans: List<ActiveBankLoan> = emptyList(),
     val draftCompanyName: String = "",
     val statusNotice: String? = null,
@@ -112,13 +116,20 @@ class CompanyOfficeViewModel(
         val driverEntries = drivers.map { d ->
             val active = activeEnRoute.firstOrNull { it.driverId == d.id }
             val assignedTruck = garage.trucks.firstOrNull { it.assignedDriverId == d.id }
+            val attachedTrailer = assignedTruck?.attachedTrailerId?.let { tid ->
+                garage.trailers.firstOrNull { it.id == tid }
+            }
             DriverRosterEntry(
                 driver = d,
+                assignedTruckId = assignedTruck?.id,
                 assignedTruckUnit = assignedTruck?.unitCode,
+                assignedTruckName = assignedTruck?.name,
+                attachedTrailerLabel = attachedTrailer?.let { "${it.unitCode} (${it.bodyType.displayCategory})" },
                 activeRouteBol = active?.bolNumber,
                 activeRouteDest = active?.destination,
             )
         }
+        val unassignedTrucks = garage.trucks.filter { it.assignedDriverId == null }
 
         val trucksValue = garage.trucks.sumOf { truck ->
             val base = when (truck.tuningTier) {
@@ -182,6 +193,7 @@ class CompanyOfficeViewModel(
             unitsNeedingServiceCount = needsService,
             activeRouteCount = activeEnRoute.size,
             driverEntries = driverEntries,
+            unassignedTrucks = unassignedTrucks,
             activeLoans = bank.activeLoans,
             draftCompanyName = local.draftNameOverride ?: profile.name,
             statusNotice = local.statusNotice,
@@ -286,6 +298,32 @@ class CompanyOfficeViewModel(
             )
             localState.update {
                 it.copy(statusNotice = "DOT inspection stance updated to $mode.")
+            }
+        }
+    }
+
+    fun assignDriverToTruck(driverId: String, truckId: String?) {
+        viewModelScope.launch {
+            val garage = garageRepository.garageState.first()
+            val driver = mergeFleetDrivers(jobEngineRepository.jobEngineState.first().hiredDrivers)
+                .firstOrNull { it.id == driverId } ?: return@launch
+            val updatedTrucks = garage.trucks.map { truck ->
+                when {
+                    truckId != null && truck.id == truckId -> truck.copy(assignedDriverId = driverId)
+                    truck.assignedDriverId == driverId -> truck.copy(assignedDriverId = null)
+                    else -> truck
+                }
+            }
+            garageRepository.saveTrucks(updatedTrucks)
+            val targetUnit = truckId?.let { tid -> garage.trucks.firstOrNull { it.id == tid }?.unitCode }
+            localState.update {
+                it.copy(
+                    statusNotice = if (targetUnit != null) {
+                        "${driver.name} assigned to $targetUnit."
+                    } else {
+                        "${driver.name} relieved to off-duty pool."
+                    },
+                )
             }
         }
     }

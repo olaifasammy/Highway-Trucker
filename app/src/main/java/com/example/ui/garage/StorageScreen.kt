@@ -161,11 +161,8 @@ private fun StorageListView(
     val inStorageCount = uiState.trailersInStorageCount
     val deployedCount = uiState.trailers.size - inStorageCount
 
-    val visibleTrailers = when (uiState.storageFilter) {
-        StorageTrailerFilter.ALL -> uiState.trailers
-        StorageTrailerFilter.IN_STORAGE -> uiState.trailers.filter { uiState.ownerTruckOf(it.id) == null }
-        StorageTrailerFilter.DEPLOYED -> uiState.trailers.filter { uiState.ownerTruckOf(it.id) != null }
-    }
+    // Storage only lists unattached trailers currently staged in the yard
+    val visibleTrailers = uiState.trailers.filter { uiState.ownerTruckOf(it.id) == null }
 
     Column(
         modifier = Modifier
@@ -242,32 +239,6 @@ private fun StorageListView(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterPillChip(
-                label = "All (${uiState.trailers.size})",
-                selected = uiState.storageFilter == StorageTrailerFilter.ALL,
-                tag = "storage_filter_all",
-                onClick = { onSelectFilter(StorageTrailerFilter.ALL) },
-            )
-            FilterPillChip(
-                label = "In Storage ($inStorageCount)",
-                selected = uiState.storageFilter == StorageTrailerFilter.IN_STORAGE,
-                tag = "storage_filter_in_storage",
-                onClick = { onSelectFilter(StorageTrailerFilter.IN_STORAGE) },
-            )
-            FilterPillChip(
-                label = "Pulled ($deployedCount)",
-                selected = uiState.storageFilter == StorageTrailerFilter.DEPLOYED,
-                tag = "storage_filter_deployed",
-                onClick = { onSelectFilter(StorageTrailerFilter.DEPLOYED) },
-            )
-        }
-
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyColumn(
@@ -279,20 +250,51 @@ private fun StorageListView(
         ) {
             item(key = "section_storage_trailers") {
                 AssetSectionHeader(
-                    title = stringResource(id = R.string.storage_owned_trailers),
-                    hint = stringResource(id = R.string.storage_list_hint),
+                    title = "STAGED IN YARD ($inStorageCount)",
+                    hint = "$deployedCount attached to tractors",
                 )
             }
 
-            items(
-                items = visibleTrailers,
-                key = { "storage_trailer_${it.id}" },
-            ) { trailer ->
-                StorageTrailerListRow(
-                    trailer = trailer,
-                    ownerTruck = uiState.ownerTruckOf(trailer.id),
-                    onClick = { onOpenTrailer(trailer.id) },
-                )
+            if (visibleTrailers.isEmpty()) {
+                item(key = "storage_empty") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF12161E),
+                        border = BorderStroke(1.dp, PillBorder),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "All trailers are currently attached to tractors",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Unhitch a trailer from a tractor in Garage or buy a new trailer in Trailer Market.",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = visibleTrailers,
+                    key = { "storage_trailer_${it.id}" },
+                ) { trailer ->
+                    StorageTrailerListRow(
+                        trailer = trailer,
+                        ownerTruck = null,
+                        onClick = { onOpenTrailer(trailer.id) },
+                    )
+                }
             }
         }
     }

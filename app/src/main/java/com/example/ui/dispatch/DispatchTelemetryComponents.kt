@@ -1,8 +1,10 @@
 package com.example.ui.dispatch
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -31,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -66,9 +70,9 @@ private val TelemetryAmber = Color(0xFFF59E0B)
 private val TelemetryAlert = Color(0xFFF04438)
 
 /**
- * Modern 60 FPS Live Active-Route Cockpit Telemetry Card.
- * Smoothly interpolates route progress, mileage odometer, fuel flow, engine RPM,
- * and remaining tank reserve every display frame between 1-second engine ticks.
+ * Compact Active-Route Card with Toggleable 60 FPS Vehicle Telematics.
+ * Collapsed by default; tapping the card toggles real-time drivetrain, fuel,
+ * boost, coolant, oil pressure, and highway corridor telemetry.
  */
 @Composable
 fun LiveTelemetryRouteCard(
@@ -77,7 +81,9 @@ fun LiveTelemetryRouteCard(
     onCompleteNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Sub-second frame clock synchronized to route simulation updates
+    var telematicsExpanded by rememberSaveable(route.id) { mutableStateOf(false) }
+
+    // Sub-second frame clock synchronized to 1-second simulation engine ticks
     var frameElapsedSec by remember(route.id, route.lastTickAtMillis, route.progressFraction) {
         mutableFloatStateOf(0f)
     }
@@ -87,7 +93,6 @@ fun LiveTelemetryRouteCard(
         while (true) {
             withFrameNanos { now ->
                 if (startNanos == 0L) startNanos = now
-                // Simulation advances 3 sim-minutes every 1.0s wall-clock
                 frameElapsedSec = ((now - startNanos) / 1_000_000_000f).coerceIn(0f, 1.15f)
             }
         }
@@ -95,7 +100,8 @@ fun LiveTelemetryRouteCard(
 
     val totalEtaMin = route.etaMinutesTotal.coerceAtLeast(1)
     val baseProgress = route.progressFraction.coerceIn(0f, 1f)
-    val simMinutesPerWallSec = 3.0f
+    // 3x real-life speed = 3 sim-seconds per real second = 0.05 sim-minutes per real second
+    val simMinutesPerWallSec = 0.05f
     val predictedProgressDelta = (frameElapsedSec * simMinutesPerWallSec) / totalEtaMin.toFloat()
     val liveProgress = (baseProgress + predictedProgressDelta).coerceIn(0f, 0.998f)
 
@@ -103,13 +109,41 @@ fun LiveTelemetryRouteCard(
     val liveFuelBurnGal = (route.estimatedFuelBurnGal * liveProgress).coerceAtLeast(route.fuelBurnedSoFarGal)
     val liveEtaMinutes = ((1f - liveProgress) * totalEtaMin).coerceAtLeast(0f)
 
-    // Modulate speed & RPM realistically based on truck governor and terrain curve
+    // Real-time vehicle physics & drivetrain telematics driven by route distance (like truckgame trucks.journey.ts)
     val governorMph = (truck?.governorMph ?: 68).toFloat()
-    val gradeWave = sin((liveProgress * 4.5f * PI).toFloat() + frameElapsedSec * 0.9f)
-    val cruiseSpeedMph = (governorMph * (0.91f + gradeWave * 0.038f)).coerceIn(38f, governorMph)
-    val engineRpm = (1280 + ((cruiseSpeedMph / 75f) * 340f) + (-gradeWave * 75f)).roundToInt().coerceIn(1150, 1850)
-    val liveMpg = (route.estimatedMpg + gradeWave * 0.25f).coerceIn(3.5f, 11.5f)
-    val fuelFlowGph = (cruiseSpeedMph / liveMpg).coerceIn(4.2f, 16.5f)
+    val distanceRemainingMi = (route.distanceMiles - liveMiles).coerceAtLeast(0f)
+    val zoneMiles = (route.distanceMiles * 0.05f).coerceIn(1.2f, 3.5f)
+
+    // Deterministic rolling terrain based strictly on route mileage (no per-second sawtooth jumps)
+    val terrainGradePct = (
+        0.4f +
+            sin((liveMiles / 5.5f).toDouble()).toFloat() * 1.1f +
+            sin((liveMiles / 1.7f).toDouble()).toFloat() * 0.45f
+        ).coerceIn(-2.5f, 3.5f)
+
+    // Subtle continuous throttle breathing (~1-2%) using monotonic progress, never resetting per second
+    val microBreath = sin((liveMiles * 18f).toDouble()).toFloat()
+
+    val accelFactor = when {
+        liveMiles < zoneMiles -> (0.38f + (liveMiles / zoneMiles) * 0.54f).coerceIn(0.38f, 0.92f)
+        distanceRemainingMi < zoneMiles -> (0.42f + (distanceRemainingMi / zoneMiles) * 0.48f).coerceIn(0.42f, 0.90f)
+        else -> (0.93f - (terrainGradePct * 0.018f)).coerceIn(0.84f, 0.98f)
+    }
+    val cruiseSpeedMph = (governorMph * accelFactor).coerceIn(18f, governorMph)
+    val totalGears = 12
+    val currentGear = ((cruiseSpeedMph / governorMph) * totalGears).roundToInt().coerceIn(1, totalGears)
+    val baseThrottle = when {
+        liveMiles < zoneMiles -> 82f
+        distanceRemainingMi < zoneMiles -> 32f
+        else -> 58f + (terrainGradePct * 7.5f)
+    }
+    val throttlePct = (baseThrottle + microBreath * 2f).roundToInt().coerceIn(12, 100)
+    val engineRpm = (1050 + ((cruiseSpeedMph / 75f) * 480f) + (throttlePct * 2.1f)).roundToInt().coerceIn(950, 1950)
+    val turboBoostPsi = (4.5f + (throttlePct / 100f) * 26.5f).coerceIn(2.0f, 34.0f)
+    val coolantTempF = (186 + (throttlePct * 0.16f)).roundToInt().coerceIn(175, 214)
+    val oilPressurePsi = (38 + (engineRpm / 2000f) * 22f).roundToInt().coerceIn(32, 68)
+    val liveMpg = (route.estimatedMpg - terrainGradePct * 0.18f).coerceIn(3.5f, 11.5f)
+    val fuelFlowGph = (cruiseSpeedMph / liveMpg).coerceIn(2.8f, 16.5f)
 
     val tankCapGal = (truck?.effectiveFuelCapacityGal ?: 240).toFloat()
     val startFuelGal = (truck?.fuelGallons ?: tankCapGal * 0.85f)
@@ -117,14 +151,14 @@ fun LiveTelemetryRouteCard(
     val tankReservePct = ((remainingFuelGal / tankCapGal.coerceAtLeast(1f)) * 100f).roundToInt().coerceIn(0, 100)
 
     val legPhase = when {
-        liveProgress < 0.09f -> "GATE DEPARTURE"
-        liveProgress > 0.88f -> "FINAL APPROACH"
-        gradeWave < -0.45f -> "GRADE CLIMB"
-        else -> "HIGHWAY CRUISE"
+        liveProgress >= 0.985f -> "UNLOADING"
+        liveMiles < zoneMiles -> "ACCELERATING"
+        distanceRemainingMi < zoneMiles -> "APPROACHING"
+        else -> "CRUISING"
     }
     val phaseColor = when (legPhase) {
-        "FINAL APPROACH" -> TelemetryEmerald
-        "GRADE CLIMB" -> HighwayGold
+        "UNLOADING", "APPROACHING" -> TelemetryEmerald
+        "ACCELERATING" -> HighwayGold
         else -> ElectricCyan
     }
 
@@ -136,13 +170,14 @@ fun LiveTelemetryRouteCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .clickable { telematicsExpanded = !telematicsExpanded }
             .testTag("live_telemetry_card_${route.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = Color(0xFF101621),
-        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.42f)),
+        border = BorderStroke(1.dp, if (telematicsExpanded) ElectricCyan.copy(alpha = 0.55f) else PillBorder),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Header row: BOL + source + smooth leg phase pill
+        Column(modifier = Modifier.padding(12.dp)) {
+            // Compact Header Row (always visible)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -161,121 +196,78 @@ fun LiveTelemetryRouteCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${route.bolNumber} · ${route.source.label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${route.driverName} · ${route.truckUnit}" + (route.trailerUnit?.let { " + $it" } ?: ""),
+                        text = "${route.truckUnit} · ${route.driverName}",
                         style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = phaseColor.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, phaseColor.copy(alpha = 0.45f)),
-                ) {
                     Text(
-                        text = "$legPhase · ${(liveProgress * 100f).toInt()}%",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                        color = phaseColor,
-                        fontWeight = FontWeight.ExtraBold,
+                        text = "${route.origin} → ${route.destination} · ${route.title}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = route.title,
-                style = MaterialTheme.typography.bodySmall,
-                color = HighwayGold,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            // Smooth 60 FPS Highway Corridor Strip
-            Spacer(modifier = Modifier.height(8.dp))
-            HighwayCorridorStrip(
-                origin = route.origin,
-                destination = route.destination,
-                progress = liveProgress,
-                accentColor = phaseColor,
-            )
-
-            // 4-Tile Digital Cockpit Instrument Cluster
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CockpitGaugeTile(
-                    label = "SPEED / RPM",
-                    value = "${cruiseSpeedMph.roundToInt()} mph",
-                    sub = "$engineRpm RPM",
-                    fillFraction = (cruiseSpeedMph / 80f).coerceIn(0f, 1f),
-                    accent = ElectricCyan,
-                    modifier = Modifier.weight(1f),
-                )
-                CockpitGaugeTile(
-                    label = "ODOMETER",
-                    value = String.format(Locale.US, "%.1f mi", liveMiles),
-                    sub = "of ${route.distanceMiles} mi",
-                    fillFraction = liveProgress,
-                    accent = HighwayGold,
-                    modifier = Modifier.weight(1f),
-                )
-                CockpitGaugeTile(
-                    label = "FUEL FLOW",
-                    value = String.format(Locale.US, "%.1f gph", fuelFlowGph),
-                    sub = String.format(Locale.US, "%.1f MPG · %.1fg", liveMpg, liveFuelBurnGal),
-                    fillFraction = (liveMpg / 10f).coerceIn(0f, 1f),
-                    accent = TelemetryEmerald,
-                    modifier = Modifier.weight(1f),
-                )
-                val tankColor = when {
-                    tankReservePct < 20 -> TelemetryAlert
-                    tankReservePct < 40 -> TelemetryAmber
-                    else -> TelemetryEmerald
-                }
-                CockpitGaugeTile(
-                    label = "TANK RES.",
-                    value = "$tankReservePct%",
-                    sub = "${remainingFuelGal.roundToInt()} gal",
-                    fillFraction = (tankReservePct / 100f).coerceIn(0f, 1f),
-                    accent = tankColor,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = "ETA $etaLabel · Gross ${formatMoney(route.grossPayoutDollars)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TelemetryEmerald,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (route.enRouteRefuelCostDollars > 0) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = phaseColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, phaseColor.copy(alpha = 0.45f)),
+                    ) {
                         Text(
-                            text = "Planned highway diesel stop: -$${route.enRouteRefuelCostDollars}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = TextKicker,
+                            text = "$legPhase · ${(liveProgress * 100f).toInt()}%",
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = phaseColor,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                     }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "ETA $etaLabel · ${formatMoney(route.grossPayoutDollars)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = HighwayGold,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (telematicsExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (telematicsExpanded) "Hide Telematics" else "Show Telematics",
+                    tint = ElectricCyan,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            // Compact Progress Bar (always visible)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LinearProgressIndicator(
+                    progress = { liveProgress },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = phaseColor,
+                    trackColor = Color(0xFF1D2636),
+                )
+                Text(
+                    text = if (telematicsExpanded) "TELEMATICS ON" else "TAP FOR TELEMATICS",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp),
+                    color = if (telematicsExpanded) ElectricCyan else TextKicker,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            if (liveProgress >= 0.94f && !telematicsExpanded) {
+                Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = onCompleteNow,
                     colors = ButtonDefaults.buttonColors(
@@ -284,9 +276,189 @@ fun LiveTelemetryRouteCard(
                     ),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("complete_route_${route.id}"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_route_${route.id}"),
                 ) {
-                    Text("Settle Delivery", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Dock & Unload", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+
+            // Toggleable Live Vehicle Telematics Drawer
+            AnimatedVisibility(visible = telematicsExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${route.bolNumber} · ${route.source.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val ratePerMile = route.grossPayoutDollars.toFloat() / route.distanceMiles.coerceAtLeast(1)
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "%s lbs · $%.2f/mi",
+                                NumberFormat.getNumberInstance(Locale.US).format(route.weightLbs),
+                                ratePerMile,
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = TextSecondary,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HighwayCorridorStrip(
+                        origin = route.origin,
+                        destination = route.destination,
+                        progress = liveProgress,
+                        accentColor = phaseColor,
+                    )
+
+                    // 4-Tile Digital Cockpit Instrument Cluster
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CockpitGaugeTile(
+                            label = "SPEED / GEAR",
+                            value = "${cruiseSpeedMph.roundToInt()} mph",
+                            sub = "G$currentGear/$totalGears · $engineRpm RPM",
+                            fillFraction = (cruiseSpeedMph / 80f).coerceIn(0f, 1f),
+                            accent = ElectricCyan,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CockpitGaugeTile(
+                            label = "ODOMETER",
+                            value = String.format(Locale.US, "%.1f mi", liveMiles),
+                            sub = "of ${route.distanceMiles} mi",
+                            fillFraction = liveProgress,
+                            accent = HighwayGold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CockpitGaugeTile(
+                            label = "FUEL FLOW",
+                            value = String.format(Locale.US, "%.1f gph", fuelFlowGph),
+                            sub = String.format(Locale.US, "%.1f MPG · %.1fg", liveMpg, liveFuelBurnGal),
+                            fillFraction = (liveMpg / 10f).coerceIn(0f, 1f),
+                            accent = TelemetryEmerald,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val tankColor = when {
+                            tankReservePct < 20 -> TelemetryAlert
+                            tankReservePct < 40 -> TelemetryAmber
+                            else -> TelemetryEmerald
+                        }
+                        CockpitGaugeTile(
+                            label = "TANK RES.",
+                            value = "$tankReservePct%",
+                            sub = "${remainingFuelGal.roundToInt()} gal",
+                            fillFraction = (tankReservePct / 100f).coerceIn(0f, 1f),
+                            accent = tankColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Secondary Mechanical Telematics Strip
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CockpitGaugeTile(
+                            label = "THROTTLE",
+                            value = "$throttlePct%",
+                            sub = "Pedal Load",
+                            fillFraction = throttlePct / 100f,
+                            accent = HighwayGold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CockpitGaugeTile(
+                            label = "TURBO BOOST",
+                            value = String.format(Locale.US, "%.1f psi", turboBoostPsi),
+                            sub = "Intake Manifold",
+                            fillFraction = (turboBoostPsi / 35f).coerceIn(0f, 1f),
+                            accent = ElectricCyan,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CockpitGaugeTile(
+                            label = "COOLANT",
+                            value = "${coolantTempF}°F",
+                            sub = "Thermal Normal",
+                            fillFraction = ((coolantTempF - 140f) / 90f).coerceIn(0f, 1f),
+                            accent = TelemetryEmerald,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CockpitGaugeTile(
+                            label = "OIL PRESS.",
+                            value = "$oilPressurePsi psi",
+                            sub = "Lubrication OK",
+                            fillFraction = (oilPressurePsi / 75f).coerceIn(0f, 1f),
+                            accent = TelemetryEmerald,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val estNet = (route.grossPayoutDollars - route.driverWageDollars - route.enRouteRefuelCostDollars).coerceAtLeast(0)
+                            Text(
+                                text = "ETA $etaLabel · Gross ${formatMoney(route.grossPayoutDollars)} · Net ~${formatMoney(estNet)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TelemetryEmerald,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = if (route.enRouteRefuelCostDollars > 0) {
+                                    "Driver wage: -${formatMoney(route.driverWageDollars)} · Highway fuel: -$${route.enRouteRefuelCostDollars}"
+                                } else {
+                                    "Driver wage: -${formatMoney(route.driverWageDollars)} · Auto-settles at arrival"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = TextKicker,
+                            )
+                        }
+                        if (liveProgress >= 0.94f) {
+                            Button(
+                                onClick = onCompleteNow,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = TelemetryEmerald,
+                                    contentColor = Color.Black,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("complete_route_${route.id}"),
+                            ) {
+                                Text("Dock & Unload", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ElectricCyan.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f)),
+                            ) {
+                                Text(
+                                    text = "IN TRANSIT",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = ElectricCyan,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -92,6 +92,7 @@ fun GarageScreen(
                         onSelectFilter = onSelectFilter,
                         onOpenTruck = onOpenTruck,
                         onOpenTruckWorkshop = onOpenTruckWorkshop,
+                        onRefuelTruck = onRefuelTruck,
                         onExit = onExit,
                     )
                 } else {

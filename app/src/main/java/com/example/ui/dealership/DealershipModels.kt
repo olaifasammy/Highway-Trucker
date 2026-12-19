@@ -140,6 +140,7 @@ data class TruckConfiguratorState(
     val cablingPackage: CablingPackage = CablingPackage.STANDARD_7WAY,
     val livery: VehicleLivery = VehicleLivery.FACTORY_STANDARD,
     val customNickname: String = "",
+    val bundledTrailerId: String? = null,
 )
 
 fun buildFullOptionConfig(
